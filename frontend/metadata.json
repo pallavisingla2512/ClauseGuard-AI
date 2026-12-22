@@ -1,0 +1,6 @@
+{
+  "name": "ClauseGuard AI",
+  "description": "Intelligent Contract Audit, Simulation, Negotiation & Protection Platform",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

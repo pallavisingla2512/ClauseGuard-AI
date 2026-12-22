@@ -1,0 +1,226 @@
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  UploadCloud,
+  FileText,
+  ShieldAlert,
+  CheckCircle2,
+  Sparkles,
+  ArrowRight,
+  FileCheck,
+  Building2,
+  Briefcase,
+  HeartPulse
+} from 'lucide-react';
+
+export default function UploadAuditPage() {
+  const navigate = useNavigate();
+  const [documents, setDocuments] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [pastedText, setPastedText] = useState('');
+  const [title, setTitle] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    fetch('/api/documents')
+      .then(res => res.json())
+      .then(data => setDocuments(data))
+      .catch(err => console.error(err));
+  }, []);
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile && !pastedText.trim() && !title.trim()) return;
+
+    setUploading(true);
+    setErrorMsg('');
+    try {
+      let res: Response;
+      if (selectedFile) {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+        if (title.trim()) formData.append('title', title.trim());
+        if (pastedText.trim()) formData.append('pasted_text', pastedText.trim());
+        res = await fetch('/api/documents/upload', {
+          method: 'POST',
+          body: formData,
+        });
+      } else {
+        res = await fetch('/api/documents/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: title || 'Custom Document Audit', pasted_text: pastedText })
+        });
+      }
+      const data = await res.json();
+      if (data.id) {
+        navigate(`/audit/${data.id}`);
+      } else {
+        setErrorMsg(data.error || 'Failed to analyze document.');
+        setUploading(false);
+      }
+    } catch (error) {
+      console.error(error);
+      setErrorMsg('Error uploading document. Please ensure backend is running.');
+      setUploading(false);
+    }
+  };
+
+  const loadDemoDoc = (docId: string) => {
+    navigate(`/audit/${docId}`);
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-8">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Document Audit & Intelligence Workspace</h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Upload any contract, policy, or legal document for instant AI risk analysis, clause breakdown, and fairness scoring.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* Left 2 Cols: Upload / Paste Form */}
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+            <h2 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
+              <UploadCloud className="w-5 h-5 text-[#087F70]" />
+              Upload Contract or Paste Text
+            </h2>
+
+            <div className="mb-4 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-start gap-3">
+              <Sparkles className="w-4 h-4 text-[#087F70] shrink-0 mt-0.5" />
+              <div className="text-xs text-slate-700">
+                <span className="font-bold text-[#087F70]">Smart Document Auto-Detection:</span> Upload any PDF/TXT or paste text — Insurance, HR &amp; Leave Policies, Mobile/Product Specs, or Leases. AI automatically identifies the document type and adapts the audit &amp; comparison.
+              </div>
+            </div>
+
+            {errorMsg && (
+              <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                {errorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleUpload} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Document Title / Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Acme Health Insurance 2026"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#087F70]/20 focus:border-[#087F70]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Contract Text Content</label>
+                <textarea
+                  rows={8}
+                  placeholder="Paste contract clauses, terms and conditions, or policy wording here for deep AI analysis..."
+                  value={pastedText}
+                  onChange={(e) => setPastedText(e.target.value)}
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#087F70]/20 focus:border-[#087F70]"
+                />
+              </div>
+
+              <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center hover:border-[#087F70] transition bg-slate-50/50">
+                <UploadCloud className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+                <p className="text-sm font-semibold text-slate-800">Upload a real PDF or Text document</p>
+                <p className="text-xs text-slate-500 mt-1">Supports PDF, TXT, Policy &amp; Product Spec sheets up to 25MB</p>
+                <input
+                  type="file"
+                  accept=".pdf,.txt,.md,.doc,.docx"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files[0]) {
+                      const f = e.target.files[0];
+                      setSelectedFile(f);
+                      if (!title.trim()) {
+                        setTitle(f.name.replace(/\.[^/.]+$/, ''));
+                      }
+                    }
+                  }}
+                  id="file-upload"
+                />
+                <label
+                  htmlFor="file-upload"
+                  className="mt-4 inline-block px-4 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shadow-sm"
+                >
+                  Browse Local Files
+                </label>
+                {selectedFile && (
+                  <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-[#087F70] font-semibold">
+                    <FileCheck className="w-4 h-4" />
+                    <span>{selectedFile.name} ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFile(null)}
+                      className="ml-1 text-slate-500 hover:text-red-600 font-bold"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={uploading}
+                className="w-full py-3 bg-[#087F70] hover:bg-[#076b5e] text-white font-medium rounded-xl shadow-lg transition flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+              >
+                {uploading ? (
+                  <>Analyzing Document with Gemini AI...</>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" /> Run Deep AI Audit & Risk Analysis
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+
+        {/* Right Col: All Uploaded Documents List */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 h-fit space-y-4">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <FileText className="w-5 h-5 text-[#087F70]" />
+            Your Document Vault
+          </h2>
+          <p className="text-xs text-slate-500">Recently uploaded and audited contracts.</p>
+
+          <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
+            {documents.length === 0 ? (
+              <div className="text-center py-8 text-xs text-slate-400">No documents found.</div>
+            ) : (
+              documents.map((doc: any) => (
+                <div key={doc.id} className="py-3 flex items-center justify-between hover:bg-slate-50 px-2 rounded-xl transition">
+                  <div>
+                    <button
+                      onClick={() => navigate(`/audit/${doc.id}`)}
+                      className="text-xs font-semibold text-slate-900 hover:text-[#087F70] text-left truncate max-w-[200px]"
+                    >
+                      {doc.title}
+                    </button>
+                    <p className="text-[10px] text-slate-500 mt-0.5">{doc.document_type}</p>
+                  </div>
+                  <button
+                    onClick={() => navigate(`/audit/${doc.id}`)}
+                    className="px-2.5 py-1 bg-emerald-50 text-[#087F70] rounded-lg text-xs font-semibold hover:bg-[#087F70] hover:text-white transition"
+                  >
+                    View
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

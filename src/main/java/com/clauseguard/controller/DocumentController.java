@@ -1,0 +1,212 @@
+package com.clauseguard.controller;
+
+import com.clauseguard.model.ClauseEntity;
+import com.clauseguard.model.DocumentEntity;
+import com.clauseguard.repository.*;
+import com.clauseguard.service.GeminiAiService;
+import com.clauseguard.service.PdfExtractionService;
+import com.clauseguard.service.PdfReportService;
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/documents")
+@RequiredArgsConstructor
+public class DocumentController {
+
+    private final DocumentRepository documentRepository;
+    private final ClauseRepository clauseRepository;
+    private final DeadlineRepository deadlineRepository;
+    private final SimulationRepository simulationRepository;
+    private final NegotiationRepository negotiationRepository;
+    private final PdfExtractionService pdfExtractionService;
+    private final PdfReportService pdfReportService;
+    private final GeminiAiService geminiAiService;
+
+    @GetMapping
+    public ResponseEntity<List<DocumentEntity>> listDocuments() {
+        return ResponseEntity.ok(documentRepository.findAllByOrderByCreatedAtDesc());
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<DocumentEntity> uploadJson(@RequestBody Map<String, String> body) {
+        String title = body.getOrDefault("title", "Custom Contract Audit");
+        String pastedText = body.getOrDefault("pasted_text", "");
+        DocumentEntity created = analyzeAndPersist(title, "contract.txt", pastedText.length(), "text/plain", pastedText, null);
+        return ResponseEntity.ok(created);
+    }
+
+    @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<DocumentEntity> uploadMultipart(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "title", required = false) String title,
+            @RequestParam(value = "pasted_text", defaultValue = "") String pastedText) throws Exception {
+
+        String docTitle = title;
+        String fileName = "contract.txt";
+        long fileSize = pastedText.length();
+        String mimeType = "text/plain";
+        String extractedText = pastedText;
+        String savedPath = null;
+
+        if (file != null && !file.isEmpty()) {
+            fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
+            if (docTitle == null || docTitle.isBlank()) {
+                docTitle = fileName;
+            }
+            fileSize = file.getSize();
+            mimeType = file.getContentType() != null ? file.getContentType() : "application/pdf";
+            savedPath = pdfExtractionService.saveFile(file);
+            extractedText = pdfExtractionService.extractText(file, savedPath);
+        } else if (docTitle == null || docTitle.isBlank()) {
+            docTitle = "Pasted Contract Text";
+        }
+
+        DocumentEntity created = analyzeAndPersist(docTitle, fileName, fileSize, mimeType, extractedText, savedPath);
+        return ResponseEntity.ok(created);
+    }
+
+    private DocumentEntity analyzeAndPersist(
+            String fallbackTitle,
+            String fileName,
+            long fileSize,
+            String mimeType,
+            String extractedText,
+            String savedPath) {
+
+        JsonNode analysis = geminiAiService.analyzeDocument(extractedText, fileName);
+        String docId = "doc-" + UUID.randomUUID().toString().substring(0, 8);
+        String now = Instant.now().toString();
+        JsonNode riskNode = analysis.path("risk_summary");
+
+        DocumentEntity doc = DocumentEntity.builder()
+                .id(docId)
+                .title(analysis.path("title").asText(fallbackTitle))
+                .fileName(fileName)
+                .fileSize(fileSize)
+                .mimeType(mimeType)
+                .documentType(analysis.path("document_type").asText("unknown"))
+                .domainCategory(analysis.path("domain_category").asText("GENERAL"))
+                .summary(analysis.path("summary").asText(""))
+                .keyMetrics(analysis.has("key_metrics") ? analysis.path("key_metrics").toString() : "{}")
+                .status("audited")
+                .fairnessScore(analysis.path("fairness_score").asInt(70))
+                .riskSummaryHigh(riskNode.path("high").asInt(1))
+                .riskSummaryMedium(riskNode.path("medium").asInt(1))
+                .riskSummaryLow(riskNode.path("low").asInt(1))
+                .riskSummarySafe(riskNode.path("safe").asInt(3))
+                .estimatedExposure(analysis.path("estimated_exposure").asDouble(25000))
+                .parties(analysis.has("parties") ? analysis.path("parties").toString() : "[\"Party A\",\"Party B\"]")
+                .effectiveDate(analysis.path("effective_date").asText(LocalDate.now().toString()))
+                .currency(analysis.path("currency").asText("INR"))
+                .jurisdiction(analysis.path("jurisdiction").asText("India"))
+                .createdAt(now)
+                .updatedAt(now)
+                .isDemo(0)
+                .contentText(extractedText)
+                .storagePath(savedPath)
+                .build();
+
+        documentRepository.save(doc);
+
+        JsonNode clausesNode = analysis.path("clauses");
+        if (clausesNode.isArray()) {
+            for (JsonNode c : clausesNode) {
+                ClauseEntity clause = ClauseEntity.builder()
+                        .id("clause-" + UUID.randomUUID().toString().substring(0, 8))
+                        .documentId(docId)
+                        .pageNumber(c.path("page_number").asInt(1))
+                        .sectionTitle(c.path("section_title").asText("General Term"))
+                        .clauseText(c.path("clause_text").asText("Clause content..."))
+                        .plainExplanation(c.path("plain_explanation").asText("Explanation..."))
+                        .category(c.path("category").asText("financial_traps"))
+                        .severity(c.path("severity").asText("medium"))
+                        .confidence(c.path("confidence").asDouble(0.9))
+                        .financialImplication(c.path("financial_implication").asText(""))
+                        .userObligation(c.path("user_obligation").asText(""))
+                        .recommendedAction(c.path("recommended_action").asText(""))
+                        .sourceCitation(c.path("source_citation").asText("Page 1"))
+                        .negotiable(c.path("negotiable").asBoolean(true))
+                        .build();
+                clauseRepository.save(clause);
+            }
+        }
+
+        return doc;
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<?> getDocument(@PathVariable String id) {
+        return documentRepository.findById(id)
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Document not found")));
+    }
+
+    @GetMapping("/{id}/clauses")
+    public ResponseEntity<List<ClauseEntity>> getClauses(@PathVariable String id) {
+        return ResponseEntity.ok(clauseRepository.findByDocumentId(id));
+    }
+
+    @GetMapping("/{id}/report")
+    public ResponseEntity<?> downloadReport(@PathVariable String id) throws Exception {
+        DocumentEntity doc = documentRepository.findById(id).orElse(null);
+        if (doc == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Document not found"));
+        }
+        List<ClauseEntity> clauses = clauseRepository.findByDocumentId(id);
+        byte[] pdfBytes = pdfReportService.generateAuditReport(doc, clauses);
+        String safeTitle = doc.getTitle().replaceAll("[^a-zA-Z0-9._-]", "_");
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeTitle + "_audit_report.pdf\"")
+                .body(pdfBytes);
+    }
+
+    @GetMapping("/{id}/simulations")
+    public ResponseEntity<?> getDocumentSimulations(@PathVariable String id) {
+        return ResponseEntity.ok(simulationRepository.findByDocumentId(id));
+    }
+
+    @PostMapping("/compare")
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<?> compareDocuments(@RequestBody Map<String, Object> body) {
+        Object rawIds = body.get("document_ids");
+        if (!(rawIds instanceof List<?> idList) || idList.size() < 2) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Please select at least 2 documents to compare."));
+        }
+        List<String> ids = idList.stream().map(String::valueOf).toList();
+        List<DocumentEntity> docs = documentRepository.findAllById(ids);
+        if (docs.size() < 2) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Selected documents not found."));
+        }
+        String userGoal = body.get("user_goal") != null ? String.valueOf(body.get("user_goal")) : "";
+        JsonNode comparison = geminiAiService.compareDocuments(docs, userGoal);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(comparison.toString());
+    }
+
+    @DeleteMapping("/{id}")
+    @Transactional
+    public ResponseEntity<Map<String, Boolean>> deleteDocument(@PathVariable String id) {
+        clauseRepository.deleteByDocumentId(id);
+        deadlineRepository.deleteByDocumentId(id);
+        simulationRepository.deleteByDocumentId(id);
+        negotiationRepository.deleteByDocumentId(id);
+        documentRepository.deleteById(id);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+}

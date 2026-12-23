@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import {
   UploadCloud,
   FileText,
@@ -10,7 +10,8 @@ import {
   FileCheck,
   Building2,
   Briefcase,
-  HeartPulse
+  HeartPulse,
+  LayoutDashboard
 } from 'lucide-react';
 
 export default function UploadAuditPage() {
@@ -82,6 +83,12 @@ export default function UploadAuditPage() {
             Upload any contract, policy, or legal document for instant AI risk analysis, clause breakdown, and fairness scoring.
           </p>
         </div>
+        <Link
+          to="/dashboard"
+          className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 hover:border-[#087F70] text-slate-700 hover:text-[#087F70] rounded-xl text-xs font-semibold shadow-sm transition shrink-0"
+        >
+          <LayoutDashboard className="w-4 h-4" /> Go to Dashboard
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -190,7 +197,7 @@ export default function UploadAuditPage() {
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 h-fit space-y-4">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <FileText className="w-5 h-5 text-[#087F70]" />
-            Your Document Vault
+            Your Document Library
           </h2>
           <p className="text-xs text-slate-500">Recently uploaded and audited contracts.</p>
 

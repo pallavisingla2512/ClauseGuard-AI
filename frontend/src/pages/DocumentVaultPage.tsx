@@ -14,7 +14,7 @@ export default function DocumentVaultPage() {
   }, []);
 
   const deleteDoc = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this document from the vault?')) return;
+    if (!confirm('Are you sure you want to delete this document from the library?')) return;
     await fetch(`/api/documents/${id}`, { method: 'DELETE' });
     setDocuments(documents.filter(d => d.id !== id));
   };
@@ -26,7 +26,7 @@ export default function DocumentVaultPage() {
           <span className="px-2.5 py-0.5 bg-[#087F70] text-white rounded-full text-xs font-semibold uppercase">
             Secure Storage
           </span>
-          <h1 className="text-2xl font-bold mt-1">Signed Document Vault</h1>
+          <h1 className="text-2xl font-bold mt-1">Signed Document Library</h1>
           <p className="text-sm text-slate-300 mt-1">
             Securely manage, review, and archive your audited contracts, policies, and agreements.
           </p>
@@ -38,7 +38,7 @@ export default function DocumentVaultPage() {
 
         <div className="divide-y divide-slate-100">
           {documents.length === 0 ? (
-            <div className="text-center py-12 text-slate-400 text-sm">No documents in vault.</div>
+            <div className="text-center py-12 text-slate-400 text-sm">No documents in library.</div>
           ) : (
             documents.map((doc: any) => (
               <div key={doc.id} className="py-4 flex items-center justify-between hover:bg-slate-50 px-4 rounded-xl transition">

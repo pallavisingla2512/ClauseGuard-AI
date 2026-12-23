@@ -19,9 +19,6 @@ public class FinancialSimulatorService {
         if ("rental_termination".equals(scenarioType)) {
             return simulateRentalTermination(params);
         }
-        if ("nps_calculator".equals(scenarioType)) {
-            return simulateNps(params);
-        }
 
         double amount = toDouble(params.get("amount"), 10000);
         return Map.of(
@@ -37,6 +34,7 @@ public class FinancialSimulatorService {
     }
 
     public Map<String, Object> simulateHealthInsurance(Map<String, Object> params) {
+        String surgeryType = params.get("surgeryType") != null ? params.get("surgeryType").toString() : "General Surgery";
         double sumInsured = toDouble(params.get("sumInsured"), 1000000);
         double hospitalBill = toDouble(params.get("hospitalBill"), 180000);
         double roomRentPerDay = toDouble(params.get("roomRentPerDay"), 15000);
@@ -65,6 +63,7 @@ public class FinancialSimulatorService {
         double coPayAmount = (subtotalBeforeCopay * coPayPercentage) / 100.0;
         double estimatedPayout = Math.min(sumInsured, Math.max(0, subtotalBeforeCopay - coPayAmount));
         double outOfPocket = Math.max(0, hospitalBill - estimatedPayout);
+        double coveragePercentage = hospitalBill > 0 ? Math.round((estimatedPayout / hospitalBill) * 1000.0) / 10.0 : 0.0;
 
         List<Map<String, Object>> breakdown = List.of(
                 Map.of("label", "Total Hospital Bill", "amount", hospitalBill, "notes", "Original itemized billing"),
@@ -85,18 +84,21 @@ public class FinancialSimulatorService {
         );
 
         List<String> assumptions = List.of(
+                String.format("Procedure: %s", surgeryType),
                 String.format("Calculations based on %.0f hospital days", hospitalDays),
                 String.format("Eligible room rent limit set at ₹%.0f/day", eligibleRoomRentPerDay)
         );
 
         String summary = String.format(
-                "Out of total bill ₹%s, insurance covers approx ₹%s with an out-of-pocket patient liability of ₹%s.",
-                formatInr(hospitalBill), formatInr(Math.round(estimatedPayout)), formatInr(Math.round(outOfPocket))
+                "For %s: Out of total bill ₹%s, insurance covers approx ₹%s (%.1f%%) with an out-of-pocket patient liability of ₹%s.",
+                surgeryType, formatInr(hospitalBill), formatInr(Math.round(estimatedPayout)), coveragePercentage, formatInr(Math.round(outOfPocket))
         );
 
         return Map.of(
+                "surgery_type", surgeryType,
                 "estimated_payout", Math.round(estimatedPayout),
                 "out_of_pocket", Math.round(outOfPocket),
+                "coverage_percentage", coveragePercentage,
                 "itemized_breakdown", breakdown,
                 "rules_applied", rulesApplied,
                 "assumptions", assumptions,
@@ -136,72 +138,6 @@ public class FinancialSimulatorService {
         return Map.of(
                 "estimated_payout", refundAmount,
                 "out_of_pocket", forfeitedDeposit,
-                "itemized_breakdown", breakdown,
-                "rules_applied", rulesApplied,
-                "assumptions", assumptions,
-                "summary", summary
-        );
-    }
-
-    public Map<String, Object> simulateNps(Map<String, Object> params) {
-        double monthlyContribution = toDouble(params.get("monthlyContribution"), 5000);
-        int currentAge = (int) Math.round(toDouble(params.get("currentAge"), 30));
-        int retirementAge = (int) Math.round(toDouble(params.get("retirementAge"), 60));
-        double expectedReturnPct = toDouble(params.get("expectedAnnualReturnPct"), 10);
-        double annuityAllocationPct = Math.max(40, Math.min(100, toDouble(params.get("annuityAllocationPct"), 40)));
-        double annuityRatePct = toDouble(params.get("annuityRatePct"), 6);
-
-        int years = Math.max(1, retirementAge - currentAge);
-        int months = years * 12;
-        double monthlyRate = (expectedReturnPct / 100.0) / 12.0;
-
-        double totalInvested = monthlyContribution * months;
-        double totalCorpus = monthlyRate > 0
-                ? monthlyContribution * ((Math.pow(1 + monthlyRate, months) - 1) / monthlyRate) * (1 + monthlyRate)
-                : totalInvested;
-        double wealthGained = Math.max(0, totalCorpus - totalInvested);
-
-        double annuityCorpus = totalCorpus * (annuityAllocationPct / 100.0);
-        double lumpSumWithdrawal = totalCorpus - annuityCorpus;
-        double estimatedMonthlyPension = (annuityCorpus * (annuityRatePct / 100.0)) / 12.0;
-
-        List<Map<String, Object>> breakdown = List.of(
-                Map.of("label", "Total Principal Invested", "amount", Math.round(totalInvested),
-                        "notes", String.format("₹%s/month for %d years (%d months)", formatInr(monthlyContribution), years, months)),
-                Map.of("label", "Estimated Wealth Gained", "amount", Math.round(wealthGained),
-                        "notes", String.format("Compounded at %.1f%% p.a.", expectedReturnPct)),
-                Map.of("label", "Total Retirement Corpus", "amount", Math.round(totalCorpus),
-                        "notes", String.format("Maturity value at age %d", retirementAge)),
-                Map.of("label", "Tax-Free Lump Sum Withdrawal", "amount", Math.round(lumpSumWithdrawal),
-                        "notes", String.format("%.0f%% of total corpus", 100.0 - annuityAllocationPct)),
-                Map.of("label", "Annuity Corpus Reinvested", "amount", Math.round(annuityCorpus),
-                        "notes", String.format("%.0f%% allocated to annuity (min 40%% PFRDA rule)", annuityAllocationPct)),
-                Map.of("label", "Estimated Monthly Pension", "amount", Math.round(estimatedMonthlyPension),
-                        "notes", String.format("At %.1f%% annual annuity rate", annuityRatePct))
-        );
-
-        List<String> rulesApplied = List.of(
-                String.format("PFRDA minimum 40%% annuity allocation respected (%.0f%% selected)", annuityAllocationPct),
-                String.format("Investment horizon: %d years (Age %d to %d)", years, currentAge, retirementAge),
-                "Lump sum withdrawal up to 60% is tax-exempt under current NPS rules"
-        );
-
-        List<String> assumptions = List.of(
-                String.format("Expected annual return: %.1f%%", expectedReturnPct),
-                String.format("Annuity return rate: %.1f%%", annuityRatePct)
-        );
-
-        String summary = String.format(
-                "Investing ₹%s/month for %d years builds a corpus of ₹%s (wealth gain ₹%s), giving ₹%s tax-free lump sum and ~₹%s/month pension.",
-                formatInr(monthlyContribution), years, formatInr(totalCorpus), formatInr(wealthGained),
-                formatInr(lumpSumWithdrawal), formatInr(estimatedMonthlyPension)
-        );
-
-        return Map.of(
-                "estimated_payout", Math.round(totalCorpus),
-                "out_of_pocket", Math.round(estimatedMonthlyPension),
-                "lump_sum_withdrawal", Math.round(lumpSumWithdrawal),
-                "total_invested", Math.round(totalInvested),
                 "itemized_breakdown", breakdown,
                 "rules_applied", rulesApplied,
                 "assumptions", assumptions,

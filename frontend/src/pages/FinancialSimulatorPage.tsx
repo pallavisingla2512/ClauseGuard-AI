@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Calculator,
-  TrendingUp,
   DollarSign,
   CheckCircle2,
   Sparkles,
@@ -12,11 +11,86 @@ import {
   HeartPulse
 } from 'lucide-react';
 
+const SURGERY_PRESETS: Record<string, {
+  label: string;
+  hospitalBill: number;
+  hospitalDays: number;
+  roomRentPerDay: number;
+  doctorCharges: number;
+  surgeonCharges: number;
+  medicinesAndConsumables: number;
+}> = {
+  'General Surgery': {
+    label: 'General / Custom Surgery',
+    hospitalBill: 180000,
+    hospitalDays: 5,
+    roomRentPerDay: 15000,
+    doctorCharges: 30000,
+    surgeonCharges: 50000,
+    medicinesAndConsumables: 45000,
+  },
+  'Cataract Surgery': {
+    label: 'Cataract Surgery (Daycare)',
+    hospitalBill: 55000,
+    hospitalDays: 1,
+    roomRentPerDay: 8000,
+    doctorCharges: 8000,
+    surgeonCharges: 25000,
+    medicinesAndConsumables: 14000,
+  },
+  'Appendectomy': {
+    label: 'Appendectomy (Laparoscopic)',
+    hospitalBill: 110000,
+    hospitalDays: 3,
+    roomRentPerDay: 10000,
+    doctorCharges: 18000,
+    surgeonCharges: 38000,
+    medicinesAndConsumables: 24000,
+  },
+  'Gallbladder (Laparoscopic)': {
+    label: 'Gallbladder Removal (Cholecystectomy)',
+    hospitalBill: 135000,
+    hospitalDays: 3,
+    roomRentPerDay: 12000,
+    doctorCharges: 20000,
+    surgeonCharges: 45000,
+    medicinesAndConsumables: 34000,
+  },
+  'Maternity / C-Section': {
+    label: 'Maternity / C-Section Delivery',
+    hospitalBill: 160000,
+    hospitalDays: 4,
+    roomRentPerDay: 12000,
+    doctorCharges: 28000,
+    surgeonCharges: 48000,
+    medicinesAndConsumables: 36000,
+  },
+  'Knee Replacement': {
+    label: 'Knee Replacement (Orthopedic)',
+    hospitalBill: 350000,
+    hospitalDays: 6,
+    roomRentPerDay: 15000,
+    doctorCharges: 45000,
+    surgeonCharges: 120000,
+    medicinesAndConsumables: 95000,
+  },
+  'Cardiac Bypass (CABG)': {
+    label: 'Cardiac Bypass Surgery (CABG)',
+    hospitalBill: 550000,
+    hospitalDays: 8,
+    roomRentPerDay: 18000,
+    doctorCharges: 75000,
+    surgeonCharges: 180000,
+    medicinesAndConsumables: 151000,
+  },
+};
+
 export default function FinancialSimulatorPage() {
   const [searchParams] = useSearchParams();
   const docId = searchParams.get('docId') || 'doc-health-01';
 
-  const [scenarioType, setScenarioType] = useState<'health_insurance' | 'rental_termination' | 'nps_calculator'>('health_insurance');
+  const [scenarioType, setScenarioType] = useState<'health_insurance' | 'rental_termination'>('health_insurance');
+  const [surgeryType, setSurgeryType] = useState('General Surgery');
   const [sumInsured, setSumInsured] = useState(1000000);
   const [hospitalBill, setHospitalBill] = useState(180000);
   const [roomRentPerDay, setRoomRentPerDay] = useState(15000);
@@ -34,20 +108,26 @@ export default function FinancialSimulatorPage() {
   const [monthsCompleted, setMonthsCompleted] = useState(4);
   const [lockInMonths, setLockInMonths] = useState(12);
 
-  // NPS params
-  const [monthlyContribution, setMonthlyContribution] = useState(10000);
-  const [currentAge, setCurrentAge] = useState(30);
-  const [retirementAge, setRetirementAge] = useState(60);
-  const [expectedAnnualReturnPct, setExpectedAnnualReturnPct] = useState(10);
-  const [annuityAllocationPct, setAnnuityAllocationPct] = useState(40);
-  const [annuityRatePct, setAnnuityRatePct] = useState(6);
-
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+
+  const handleSurgeryChange = (selected: string) => {
+    setSurgeryType(selected);
+    const preset = SURGERY_PRESETS[selected];
+    if (preset) {
+      setHospitalBill(preset.hospitalBill);
+      setHospitalDays(preset.hospitalDays);
+      setRoomRentPerDay(preset.roomRentPerDay);
+      setDoctorCharges(preset.doctorCharges);
+      setSurgeonCharges(preset.surgeonCharges);
+      setMedicinesAndConsumables(preset.medicinesAndConsumables);
+    }
+  };
 
   const runSimulation = async () => {
     setLoading(true);
     const inputParams = scenarioType === 'health_insurance' ? {
+      surgeryType,
       sumInsured,
       hospitalBill,
       roomRentPerDay,
@@ -58,18 +138,11 @@ export default function FinancialSimulatorPage() {
       medicinesAndConsumables,
       coPayPercentage,
       hasProportionateDeduction
-    } : scenarioType === 'rental_termination' ? {
+    } : {
       monthlyRent,
       depositAmount,
       monthsCompleted,
       lockInMonths
-    } : {
-      monthlyContribution,
-      currentAge,
-      retirementAge,
-      expectedAnnualReturnPct,
-      annuityAllocationPct,
-      annuityRatePct
     };
 
     try {
@@ -134,20 +207,25 @@ export default function FinancialSimulatorPage() {
             >
               <Building className="w-4 h-4" /> Rental Early Exit
             </button>
-            <button
-              onClick={() => setScenarioType('nps_calculator')}
-              className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
-                scenarioType === 'nps_calculator'
-                  ? 'bg-[#087F70] text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <TrendingUp className="w-4 h-4" /> NPS Calculator
-            </button>
           </div>
 
           {scenarioType === 'health_insurance' ? (
             <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Type of Surgery / Procedure</label>
+                <select
+                  value={surgeryType}
+                  onChange={(e) => handleSurgeryChange(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087F70]/20 focus:border-[#087F70]"
+                >
+                  {Object.entries(SURGERY_PRESETS).map(([key, preset]) => (
+                    <option key={key} value={key}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Sum Insured (₹)</label>
@@ -224,7 +302,7 @@ export default function FinancialSimulatorPage() {
                 </label>
               </div>
             </div>
-          ) : scenarioType === 'rental_termination' ? (
+          ) : (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -268,75 +346,6 @@ export default function FinancialSimulatorPage() {
                 </div>
               </div>
             </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Monthly Contribution (₹)</label>
-                  <input
-                    type="number"
-                    value={monthlyContribution}
-                    onChange={(e) => setMonthlyContribution(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Expected Return (% p.a.)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={expectedAnnualReturnPct}
-                    onChange={(e) => setExpectedAnnualReturnPct(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Current Age (Years)</label>
-                  <input
-                    type="number"
-                    value={currentAge}
-                    onChange={(e) => setCurrentAge(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Retirement Age (Years)</label>
-                  <input
-                    type="number"
-                    value={retirementAge}
-                    onChange={(e) => setRetirementAge(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Annuity Allocation (Min 40%)</label>
-                  <input
-                    type="number"
-                    min={40}
-                    max={100}
-                    value={annuityAllocationPct}
-                    onChange={(e) => setAnnuityAllocationPct(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Annuity Rate (% p.a.)</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={annuityRatePct}
-                    onChange={(e) => setAnnuityRatePct(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-              </div>
-            </div>
           )}
 
           <button
@@ -354,33 +363,55 @@ export default function FinancialSimulatorPage() {
 
           {result ? (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4">
+              <div className={`grid gap-4 ${scenarioType === 'health_insurance' ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
                   <p className="text-xs font-bold text-[#087F70] uppercase">
-                    {scenarioType === 'nps_calculator' ? 'Total Retirement Corpus' : 'Estimated Payout / Refund'}
+                    Estimated Payout / Refund
                   </p>
                   <p className="text-2xl font-extrabold text-[#087F70] mt-1">
                     ₹{(result.estimated_payout || 0).toLocaleString('en-IN')}
                   </p>
                 </div>
 
-                <div className={`p-4 rounded-xl border ${
-                  scenarioType === 'nps_calculator'
-                    ? 'bg-blue-50 border-blue-200'
-                    : 'bg-red-50 border-red-200'
-                }`}>
-                  <p className={`text-xs font-bold uppercase ${
-                    scenarioType === 'nps_calculator' ? 'text-blue-700' : 'text-[#DC6157]'
-                  }`}>
-                    {scenarioType === 'nps_calculator' ? 'Est. Monthly Pension' : 'Out-of-Pocket / Loss'}
+                <div className="p-4 rounded-xl border bg-red-50 border-red-200">
+                  <p className="text-xs font-bold uppercase text-[#DC6157]">
+                    Out-of-Pocket / Loss
                   </p>
-                  <p className={`text-2xl font-extrabold mt-1 ${
-                    scenarioType === 'nps_calculator' ? 'text-blue-700' : 'text-[#DC6157]'
-                  }`}>
+                  <p className="text-2xl font-extrabold mt-1 text-[#DC6157]">
                     ₹{(result.out_of_pocket || 0).toLocaleString('en-IN')}
                   </p>
                 </div>
+
+                {scenarioType === 'health_insurance' && (
+                  <div className="p-4 rounded-xl border bg-blue-50 border-blue-200">
+                    <p className="text-xs font-bold uppercase text-blue-700">
+                      % Covered
+                    </p>
+                    <p className="text-2xl font-extrabold mt-1 text-blue-700">
+                      {result.coverage_percentage ?? (hospitalBill > 0 ? Math.round(((result.estimated_payout || 0) / hospitalBill) * 1000) / 10 : 0)}%
+                    </p>
+                  </div>
+                )}
               </div>
+
+              {scenarioType === 'health_insurance' && (
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs font-semibold text-slate-600">
+                    <span>Coverage Ratio ({result.surgery_type || surgeryType})</span>
+                    <span>
+                      {result.coverage_percentage ?? (hospitalBill > 0 ? Math.round(((result.estimated_payout || 0) / hospitalBill) * 1000) / 10 : 0)}% covered by insurer
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 bg-red-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#087F70] transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, result.coverage_percentage ?? (hospitalBill > 0 ? ((result.estimated_payout || 0) / hospitalBill) * 100 : 0)))}%`
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Itemized Breakdown</p>

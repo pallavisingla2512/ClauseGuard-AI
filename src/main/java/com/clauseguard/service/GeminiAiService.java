@@ -291,19 +291,19 @@ public class GeminiAiService {
 
         try {
             String prompt = """
-                Act as an expert contract negotiator. Given the original clause and risk explanation, draft a fairer replacement clause with a %s tone.
+                Act as an expert contract negotiator. Given the original clause and risk explanation, draft a fairer replacement clause and a simple, polite email requesting the change.
                 Return ONLY valid JSON:
                 {
                   "proposed_replacement": "...",
                   "alternative_compromise": "...",
                   "talking_points": ["point 1", "point 2"],
-                  "email_template": "...",
+                  "email_template": "A simple, polite, ready-to-send email",
                   "whatsapp_template": "..."
                 }
 
                 Original Clause: %s
                 Risk Explanation: %s
-                """.formatted(tone, originalText, riskExplanation);
+                """.formatted(originalText, riskExplanation);
 
             GenerateContentConfig config = GenerateContentConfig.builder()
                     .responseMimeType("application/json")
@@ -315,6 +315,89 @@ public class GeminiAiService {
         } catch (Exception e) {
             log.warn("Negotiation generation failed, using fallback: {}", e.getMessage());
             return getFallbackNegotiation();
+        }
+    }
+
+    public JsonNode generateMultiRiskNegotiation(List<Map<String, String>> risks) {
+        Client client = getClient();
+        if (client == null) {
+            return getFallbackMultiRiskNegotiation(risks);
+        }
+
+        try {
+            StringBuilder risksText = new StringBuilder();
+            for (int i = 0; i < risks.size(); i++) {
+                Map<String, String> r = risks.get(i);
+                risksText.append("%d. Section: %s\n   Original Clause: %s\n   Risk: %s\n\n".formatted(
+                        i + 1,
+                        r.getOrDefault("section_title", "Clause " + (i + 1)),
+                        r.getOrDefault("original_text", ""),
+                        r.getOrDefault("risk_explanation", "")
+                ));
+            }
+
+            String prompt = """
+                Act as an expert contract negotiator. The user wants to address %d risk clauses together in a single, simple, polite email.
+                Return ONLY valid JSON:
+                {
+                  "proposed_replacement": "Concise summary of the fair replacement wording for the selected clauses",
+                  "alternative_compromise": "A reasonable fallback compromise if the counterparty pushes back",
+                  "talking_points": ["Key point for risk 1", "Key point for risk 2"],
+                  "email_template": "One complete, simple, polite email that clearly lists each of the selected risks and politely requests fair adjustments.",
+                  "whatsapp_template": "A short, polite WhatsApp message summarizing the requested changes."
+                }
+
+                Selected Risks:
+                %s
+                """.formatted(risks.size(), risksText.toString());
+
+            GenerateContentConfig config = GenerateContentConfig.builder()
+                    .responseMimeType("application/json")
+                    .temperature(0.3f)
+                    .build();
+
+            GenerateContentResponse response = client.models.generateContent(modelName, prompt, config);
+            return objectMapper.readTree(response.text());
+        } catch (Exception e) {
+            log.warn("Multi-risk negotiation generation failed, using fallback: {}", e.getMessage());
+            return getFallbackMultiRiskNegotiation(risks);
+        }
+    }
+
+    public JsonNode analyzeClauseImpact(String sectionTitle, String clauseText, String riskExplanation, String financialImplication) {
+        Client client = getClient();
+        if (client == null) {
+            return getFallbackImpact(sectionTitle, clauseText, riskExplanation, financialImplication);
+        }
+
+        try {
+            String prompt = """
+                You are ClauseGuard AI. Explain clearly in plain English how this risk clause impacts the user.
+                Return ONLY valid JSON:
+                {
+                  "impact_summary": "2-3 sentence plain-English summary of how this risk affects the user.",
+                  "financial_impact": "Specific monetary or cost impact on the user.",
+                  "practical_impact": "Day-to-day, legal, or operational consequence if this clause is triggered.",
+                  "real_world_example": "A concrete 1-2 sentence real-world scenario showing what happens to the user.",
+                  "mitigation_steps": ["Actionable step 1", "Actionable step 2"]
+                }
+
+                Section: %s
+                Clause Text: %s
+                Risk Explanation: %s
+                Financial Implication: %s
+                """.formatted(sectionTitle, clauseText, riskExplanation, financialImplication);
+
+            GenerateContentConfig config = GenerateContentConfig.builder()
+                    .responseMimeType("application/json")
+                    .temperature(0.2f)
+                    .build();
+
+            GenerateContentResponse response = client.models.generateContent(modelName, prompt, config);
+            return objectMapper.readTree(response.text());
+        } catch (Exception e) {
+            log.warn("Impact analysis failed, using fallback: {}", e.getMessage());
+            return getFallbackImpact(sectionTitle, clauseText, riskExplanation, financialImplication);
         }
     }
 
@@ -366,8 +449,49 @@ public class GeminiAiService {
         points.add("Mutual fairness");
         points.add("Industry standard practice");
         points.add("Risk mitigation");
-        node.put("email_template", "Dear Sir/Madam,\n\nRegarding the contract terms, we would like to propose a balanced modification to the clause concerning liability and termination.\n\nBest regards");
-        node.put("whatsapp_template", "Hi, regarding our contract clause review, can we discuss a balanced adjustment to the terms? Thanks!");
+        node.put("email_template", "Hello,\n\nI hope you are doing well.\n\nWhile reviewing the document, I noticed a clause that could create unexpected risk. Could we please consider a small, balanced adjustment to make the terms fair for both sides?\n\nThank you for your time and understanding.\n\nBest regards,");
+        node.put("whatsapp_template", "Hi, while reviewing our document, could we please discuss a small, fair adjustment to one of the terms? Thank you!");
+        return node;
+    }
+
+    private JsonNode getFallbackMultiRiskNegotiation(List<Map<String, String>> risks) {
+        ObjectNode node = objectMapper.createObjectNode();
+        StringBuilder replacement = new StringBuilder("Proposed fair adjustments for the selected clauses:\n");
+        StringBuilder emailItems = new StringBuilder();
+        ArrayNode points = node.putArray("talking_points");
+
+        for (int i = 0; i < risks.size(); i++) {
+            Map<String, String> r = risks.get(i);
+            String title = r.getOrDefault("section_title", "Clause " + (i + 1));
+            String riskDesc = r.getOrDefault("risk_explanation", "Potential financial or legal risk");
+            replacement.append("- ").append(title).append(": Revise to ensure mutual fairness and clear caps.\n");
+            emailItems.append(i + 1).append(". ").append(title).append(": ").append(riskDesc)
+                    .append(" We kindly request revising this term to be balanced and transparent.\n");
+            points.add(title + ": " + riskDesc);
+        }
+
+        node.put("proposed_replacement", replacement.toString().trim());
+        node.put("alternative_compromise", "Add a mutual cap on deductions/penalties and a 30-day notice window.");
+        node.put("email_template", "Hello,\n\nI hope you are doing well.\n\nThank you for sharing the document. During our review, we noticed a few points we would like to politely clarify and adjust so the terms are fair for both sides:\n\n"
+                + emailItems
+                + "\nWe would really appreciate your help in updating these points before we finalize. Please let us know a good time to discuss.\n\nBest regards,");
+        node.put("whatsapp_template", "Hi! We reviewed the document and noticed " + risks.size() + " points we'd like to politely adjust for mutual fairness. Could we share the details over email?");
+        return node;
+    }
+
+    private JsonNode getFallbackImpact(String sectionTitle, String clauseText, String riskExplanation, String financialImplication) {
+        ObjectNode node = objectMapper.createObjectNode();
+        node.put("impact_summary", (riskExplanation != null && !riskExplanation.isBlank())
+                ? riskExplanation
+                : "This clause in \"" + sectionTitle + "\" introduces an asymmetric obligation or financial exposure that can affect you if triggered.");
+        node.put("financial_impact", (financialImplication != null && !financialImplication.isBlank())
+                ? financialImplication
+                : "May result in unexpected out-of-pocket expenses, deductions, or forfeited amounts.");
+        node.put("practical_impact", "Limits your flexibility and may require additional approvals, documentation, or payments when making a claim or exiting the agreement.");
+        node.put("real_world_example", "If an unexpected event occurs under \"" + sectionTitle + "\", the counterparty can enforce this wording strictly, leaving you to absorb the extra cost or restriction.");
+        ArrayNode steps = node.putArray("mitigation_steps");
+        steps.add("Request a fair modification or cap using Negotiation Studio.");
+        steps.add("Keep written records and clarify exact limits before signing.");
         return node;
     }
 

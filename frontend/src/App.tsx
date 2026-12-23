@@ -23,7 +23,8 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<DashboardLayout />}>
-          <Route index element={<DashboardPage />} />
+          <Route index element={<UploadAuditPage />} />
+          <Route path="dashboard" element={<DashboardPage />} />
           <Route path="audit" element={<UploadAuditPage />} />
           <Route path="audit/:id" element={<AuditWorkspacePage />} />
           <Route path="simulator" element={<FinancialSimulatorPage />} />

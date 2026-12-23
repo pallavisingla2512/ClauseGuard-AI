@@ -38,13 +38,13 @@ export default function DashboardLayout() {
   }, []);
 
   const navItems = [
-    { label: 'Dashboard', path: '/', icon: LayoutDashboard },
-    { label: 'Audit Document', path: '/audit', icon: FileSearch },
+    { label: 'Audit Document', path: '/', icon: FileSearch },
+    { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
     { label: 'Financial Simulator', path: '/simulator', icon: Calculator },
     { label: 'Compare Documents', path: '/compare', icon: GitCompare },
     { label: 'Negotiation Studio', path: '/negotiation', icon: MessageSquareCode },
     { label: 'AI Assistant', path: '/assistant', icon: Bot },
-    { label: 'Document Vault', path: '/vault', icon: FolderLock },
+    { label: 'Document Library', path: '/vault', icon: FolderLock },
     { label: 'Reports & Insights', path: '/reports', icon: BarChart3 },
     { label: 'Settings', path: '/settings', icon: Settings },
   ];
@@ -72,7 +72,9 @@ export default function DashboardLayout() {
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active = location.pathname === item.path;
+            const active = item.path === '/'
+              ? (location.pathname === '/' || location.pathname.startsWith('/audit'))
+              : location.pathname === item.path;
             return (
               <Link
                 key={item.path}
@@ -96,10 +98,10 @@ export default function DashboardLayout() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-[#087F70] text-white flex items-center justify-center font-bold text-xs">
-                  SK
+                  FB
                 </div>
                 <div className="truncate">
-                  <p className="text-xs font-semibold text-white truncate">Silpa M.</p>
+                  <p className="text-xs font-semibold text-white truncate">Future Builders</p>
                   <p className="text-[10px] text-slate-400 truncate">Enterprise Auditor</p>
                 </div>
               </div>

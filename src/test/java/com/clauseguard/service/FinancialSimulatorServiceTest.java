@@ -53,24 +53,4 @@ class FinancialSimulatorServiceTest {
         assertEquals(150000.0, ((Number) completed.get("estimated_payout")).doubleValue());
         assertEquals(0.0, ((Number) completed.get("out_of_pocket")).doubleValue());
     }
-
-    @Test
-    void npsCalculator_computesCorpusAndMonthlyPension() {
-        Map<String, Object> result = simulator.simulate("nps_calculator", Map.of(
-                "monthlyContribution", 10000,
-                "currentAge", 30,
-                "retirementAge", 60,
-                "expectedAnnualReturnPct", 10,
-                "annuityAllocationPct", 40,
-                "annuityRatePct", 6
-        ));
-
-        long corpus = ((Number) result.get("estimated_payout")).longValue();
-        long pension = ((Number) result.get("out_of_pocket")).longValue();
-        long invested = ((Number) result.get("total_invested")).longValue();
-
-        assertEquals(3600000L, invested);
-        assertTrue(corpus > invested);
-        assertTrue(pension > 0);
-    }
 }

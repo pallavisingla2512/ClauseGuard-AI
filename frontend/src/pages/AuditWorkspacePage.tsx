@@ -42,16 +42,49 @@ export default function AuditWorkspacePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           clause_id: clause.id,
-          section_title: clause.section_title,
-          clause_text: clause.clause_text,
-          risk_explanation: clause.plain_explanation,
+          section_title: clause.section_title || 'Selected clause',
+          clause_text: clause.clause_text || '',
+          risk_explanation: clause.plain_explanation || '',
           financial_implication: clause.financial_implication || ''
         })
       });
-      const data = await res.json();
-      setImpactData(data);
+
+      const responseText = await res.text();
+      let payload: any = {};
+      try {
+        payload = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        throw new Error('The impact service returned an unreadable response. Please try again.');
+      }
+      if (!res.ok) {
+        throw new Error(payload.message || payload.error || `Impact analysis failed (${res.status}).`);
+      }
+
+      // Accept both a direct JSON object and common API response wrappers.
+      const data = payload.data || payload.result || payload;
+      const readText = (...keys: string[]) => {
+        for (const key of keys) {
+          const value = data?.[key];
+          if (typeof value === 'string' && value.trim()) return value.trim();
+        }
+        return '';
+      };
+      const mitigation = data?.mitigation_steps || data?.mitigationSteps || [];
+      const normalized = {
+        impact_summary: readText('impact_summary', 'impactSummary', 'how_this_impacts_you'),
+        financial_impact: readText('financial_impact', 'financialImpact'),
+        practical_impact: readText('practical_impact', 'practicalImpact', 'legal_impact', 'legalImpact'),
+        real_world_example: readText('real_world_example', 'realWorldExample'),
+        mitigation_steps: Array.isArray(mitigation) ? mitigation.filter((step: any) => typeof step === 'string' && step.trim()) : []
+      };
+
+      if (!normalized.impact_summary && !normalized.financial_impact && !normalized.practical_impact) {
+        throw new Error('The AI returned no impact explanation. Check the backend and Gemini API configuration, then try again.');
+      }
+      setImpactData(normalized);
     } catch (err) {
-      console.error(err);
+      console.error('Impact analysis request failed:', err);
+      setImpactData({ error: err instanceof Error ? err.message : 'Could not load impact analysis. Please try again.' });
     } finally {
       setImpactLoading(false);
     }
@@ -155,17 +188,15 @@ export default function AuditWorkspacePage() {
                 <div
                   key={c.id}
                   onClick={() => setSelectedClause(c)}
-                  className={`p-3 rounded-xl border transition cursor-pointer ${
-                    selectedClause?.id === c.id
+                  className={`p-3 rounded-xl border transition cursor-pointer ${selectedClause?.id === c.id
                       ? 'border-[#087F70] bg-emerald-50/50 shadow-sm'
                       : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className="font-sans text-[11px] font-bold text-slate-900">{c.section_title}</span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      c.severity === 'high' ? 'bg-red-50 text-[#DC6157]' : c.severity === 'medium' ? 'bg-amber-50 text-[#D9A13D]' : 'bg-emerald-50 text-[#087F70]'
-                    }`}>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${c.severity === 'high' ? 'bg-red-50 text-[#DC6157]' : c.severity === 'medium' ? 'bg-amber-50 text-[#D9A13D]' : 'bg-emerald-50 text-[#087F70]'
+                      }`}>
                       {c.severity} risk
                     </span>
                   </div>
@@ -189,14 +220,13 @@ export default function AuditWorkspacePage() {
                 {documentData.domain_category === 'PRODUCT_SPEC'
                   ? 'Value & Spec Score'
                   : documentData.domain_category === 'HR_POLICY'
-                  ? 'Employee Friendliness Score'
-                  : 'Explainable Fairness Score'}
+                    ? 'Employee Friendliness Score'
+                    : 'Explainable Fairness Score'}
               </p>
               <div className="flex items-baseline gap-3 mt-1">
                 <span className="text-3xl font-extrabold">{documentData.fairness_score}/100</span>
-                <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
-                  documentData.fairness_score >= 70 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
-                }`}>
+                <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${documentData.fairness_score >= 70 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+                  }`}>
                   {documentData.fairness_score >= 70 ? 'Favorable / Balanced' : 'Needs Review'}
                 </span>
               </div>
@@ -217,11 +247,10 @@ export default function AuditWorkspacePage() {
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`py-3 text-xs font-bold uppercase tracking-wider border-b-2 transition ${
-                  activeTab === tab
+                className={`py-3 text-xs font-bold uppercase tracking-wider border-b-2 transition ${activeTab === tab
                     ? 'border-[#087F70] text-[#087F70]'
                     : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
+                  }`}
               >
                 {tab}
               </button>
@@ -357,9 +386,8 @@ export default function AuditWorkspacePage() {
                       />
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            c.severity === 'high' ? 'bg-red-50 text-[#DC6157]' : c.severity === 'medium' ? 'bg-amber-50 text-[#D9A13D]' : 'bg-emerald-50 text-[#087F70]'
-                          }`}>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${c.severity === 'high' ? 'bg-red-50 text-[#DC6157]' : c.severity === 'medium' ? 'bg-amber-50 text-[#D9A13D]' : 'bg-emerald-50 text-[#087F70]'
+                            }`}>
                             {c.severity} risk
                           </span>
                           <span className="text-xs font-bold text-slate-900">{c.section_title}</span>
@@ -461,21 +489,25 @@ export default function AuditWorkspacePage() {
                   <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#087F70]"></div>
                   Analyzing how this risk impacts you...
                 </div>
+              ) : impactData?.error ? (
+                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+                  {impactData.error}
+                </div>
               ) : impactData ? (
                 <>
                   <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">How This Impacts You</p>
-                    <p className="text-sm text-slate-900 mt-1 leading-relaxed">{impactData.impact_summary}</p>
+                    <p className="text-sm text-slate-900 mt-1 leading-relaxed">{impactData.impact_summary || 'The clause does not provide enough detail to determine a more specific personal impact.'}</p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3.5 rounded-xl bg-red-50 border border-red-100">
                       <p className="text-[11px] font-bold uppercase text-[#DC6157]">Financial Impact</p>
-                      <p className="text-xs text-slate-700 mt-1">{impactData.financial_impact}</p>
+                      <p className="text-xs text-slate-700 mt-1">{impactData.financial_impact || 'No specific amount or calculation is stated in the available clause text.'}</p>
                     </div>
                     <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-100">
                       <p className="text-[11px] font-bold uppercase text-blue-700">Practical / Legal Impact</p>
-                      <p className="text-xs text-slate-700 mt-1">{impactData.practical_impact}</p>
+                      <p className="text-xs text-slate-700 mt-1">{impactData.practical_impact || 'The practical effect cannot be determined from the available clause details.'}</p>
                     </div>
                   </div>
 

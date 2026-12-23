@@ -32,7 +32,8 @@ public class AiWorkflowController {
         String clauseId = body.get("clause_id") != null ? String.valueOf(body.get("clause_id")) : "clause-gen";
         String documentId = body.get("document_id") != null ? String.valueOf(body.get("document_id")) : "doc-health-01";
         String originalText = body.get("original_text") != null ? String.valueOf(body.get("original_text")) : "";
-        String riskExplanation = body.get("risk_explanation") != null ? String.valueOf(body.get("risk_explanation")) : "";
+        String riskExplanation = body.get("risk_explanation") != null ? String.valueOf(body.get("risk_explanation"))
+                : "";
         String tone = "polite";
 
         JsonNode negData;
@@ -43,10 +44,12 @@ public class AiWorkflowController {
                     .map(item -> {
                         Map<?, ?> m = (Map<?, ?>) item;
                         return Map.of(
-                                "section_title", m.get("section_title") != null ? String.valueOf(m.get("section_title")) : "Clause",
-                                "original_text", m.get("original_text") != null ? String.valueOf(m.get("original_text")) : "",
-                                "risk_explanation", m.get("risk_explanation") != null ? String.valueOf(m.get("risk_explanation")) : ""
-                        );
+                                "section_title",
+                                m.get("section_title") != null ? String.valueOf(m.get("section_title")) : "Clause",
+                                "original_text",
+                                m.get("original_text") != null ? String.valueOf(m.get("original_text")) : "",
+                                "risk_explanation",
+                                m.get("risk_explanation") != null ? String.valueOf(m.get("risk_explanation")) : "");
                     })
                     .toList();
             if (originalText.isBlank()) {
@@ -78,7 +81,8 @@ public class AiWorkflowController {
                 .originalText(originalText)
                 .riskExplanation(riskExplanation)
                 .proposedReplacement(negData.path("proposed_replacement").asText(originalText))
-                .alternativeCompromise(negData.path("alternative_compromise").asText("Mutual 30-day termination notice."))
+                .alternativeCompromise(
+                        negData.path("alternative_compromise").asText("Mutual 30-day termination notice."))
                 .talkingPoints(negData.has("talking_points") ? negData.path("talking_points").toString() : "[]")
                 .emailTemplate(negData.path("email_template").asText(""))
                 .whatsappTemplate(negData.path("whatsapp_template").asText(""))
@@ -107,22 +111,21 @@ public class AiWorkflowController {
             }
         }
 
-        return ResponseEntity.ok(geminiAiService.analyzeClauseImpact(sectionTitle, clauseText, riskExplanation, financialImplication));
+        return ResponseEntity.ok(
+                geminiAiService.analyzeClauseImpact(sectionTitle, clauseText, riskExplanation, financialImplication));
     }
 
     @PostMapping("/chat")
     public ResponseEntity<Map<String, Object>> chat(@RequestBody Map<String, Object> body) {
         String documentId = body.get("document_id") != null ? String.valueOf(body.get("document_id")) : null;
         String query = String.valueOf(body.getOrDefault("query", ""));
-        String mode = String.valueOf(body.getOrDefault("mode", "rag"));
+        String mode = "agent";
 
         StringBuilder context = new StringBuilder();
         if (documentId != null && !documentId.isBlank() && !"null".equals(documentId)) {
-            documentRepository.findById(documentId).ifPresent(doc ->
-                    context.append("Document: ").append(doc.getTitle())
-                            .append(" (").append(doc.getDocumentType()).append(")\n")
-                            .append(doc.getContentText() != null ? doc.getContentText() : "").append("\n")
-            );
+            documentRepository.findById(documentId).ifPresent(doc -> context.append("Document: ").append(doc.getTitle())
+                    .append(" (").append(doc.getDocumentType()).append(")\n")
+                    .append(doc.getContentText() != null ? doc.getContentText() : "").append("\n"));
             List<ClauseEntity> clauses = clauseRepository.findByDocumentId(documentId);
             for (ClauseEntity c : clauses) {
                 context.append("Section: ").append(c.getSectionTitle())

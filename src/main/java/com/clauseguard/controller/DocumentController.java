@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Instant;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -41,42 +43,133 @@ public class DocumentController {
         return ResponseEntity.ok(documentRepository.findAllByOrderByCreatedAtDesc());
     }
 
+    @PostMapping(value = "/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> validateUpload(@RequestParam("file") MultipartFile file) throws Exception {
+        if (file == null || file.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Please select a document."));
+        }
+        String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document";
+        String lowerName = fileName.toLowerCase();
+        if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".txt")) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Only PDF and TXT files are supported."));
+        }
+        if (file.getSize() > 25L * 1024 * 1024) {
+            return ResponseEntity.badRequest().body(Map.of("error", "File is larger than the 25MB limit."));
+        }
+        String tempPath = null;
+        try {
+            tempPath = pdfExtractionService.saveFile(file);
+            String text = pdfExtractionService.extractText(file, tempPath);
+            if (text == null || text.isBlank()) {
+                return ResponseEntity.unprocessableEntity().body(Map.of("is_supported", false,
+                        "document_type", "unclear", "message",
+                        "No readable text was found. Please upload a text-based PDF or TXT file."));
+            }
+            JsonNode classification = geminiAiService.classifyDocumentType(text);
+            return ResponseEntity.ok(classification);
+        } finally {
+            deleteRejectedUpload(tempPath);
+        }
+    }
+
     @PostMapping(value = "/upload", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<DocumentEntity> uploadJson(@RequestBody Map<String, String> body) {
-        String title = body.getOrDefault("title", "Custom Contract Audit");
+    public ResponseEntity<?> uploadJson(@RequestBody Map<String, String> body) {
+        String title = body.getOrDefault("title", "Custom Document");
         String pastedText = body.getOrDefault("pasted_text", "");
-        DocumentEntity created = analyzeAndPersist(title, "contract.txt", pastedText.length(), "text/plain", pastedText, null);
+        if (pastedText.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Please provide document text to analyze."));
+        }
+        JsonNode classification = geminiAiService.classifyDocumentType(pastedText);
+        if (!classification.path("is_supported").asBoolean(false)) {
+            return unsupportedDocumentResponse();
+        }
+        JsonNode analysis = geminiAiService.analyzeDocument(pastedText, "pasted-document.txt");
+        if (!isSupportedDocument(analysis))
+            return unsupportedDocumentResponse();
+        DocumentEntity created = analyzeAndPersist(title, "pasted-document.txt", pastedText.length(), "text/plain",
+                pastedText, null, analysis);
         return ResponseEntity.ok(created);
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<DocumentEntity> uploadMultipart(
+    public ResponseEntity<?> uploadMultipart(
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "title", required = false) String title,
             @RequestParam(value = "pasted_text", defaultValue = "") String pastedText) throws Exception {
 
         String docTitle = title;
-        String fileName = "contract.txt";
+        String fileName = "pasted-document.txt";
         long fileSize = pastedText.length();
         String mimeType = "text/plain";
         String extractedText = pastedText;
         String savedPath = null;
 
         if (file != null && !file.isEmpty()) {
-            fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.pdf";
-            if (docTitle == null || docTitle.isBlank()) {
-                docTitle = fileName;
+            fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document";
+            String lowerName = fileName.toLowerCase();
+            if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".txt")) {
+                return ResponseEntity.badRequest().body(Map.of("error",
+                        "Unsupported file format. Upload a PDF or TXT health insurance policy or rental agreement."));
             }
+            if (file.getSize() > 25L * 1024 * 1024) {
+                return ResponseEntity.badRequest().body(Map.of("error", "File is larger than the 25MB limit."));
+            }
+            if (docTitle == null || docTitle.isBlank())
+                docTitle = fileName;
             fileSize = file.getSize();
-            mimeType = file.getContentType() != null ? file.getContentType() : "application/pdf";
+            mimeType = file.getContentType() != null ? file.getContentType()
+                    : (lowerName.endsWith(".pdf") ? "application/pdf" : "text/plain");
             savedPath = pdfExtractionService.saveFile(file);
             extractedText = pdfExtractionService.extractText(file, savedPath);
         } else if (docTitle == null || docTitle.isBlank()) {
-            docTitle = "Pasted Contract Text";
+            docTitle = "Pasted Document Text";
         }
 
-        DocumentEntity created = analyzeAndPersist(docTitle, fileName, fileSize, mimeType, extractedText, savedPath);
+        if (extractedText == null || extractedText.isBlank()) {
+            deleteRejectedUpload(savedPath);
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "No readable text was found. Please upload a text-based PDF or TXT file."));
+        }
+
+        JsonNode classification = geminiAiService.classifyDocumentType(extractedText);
+        if (!classification.path("is_supported").asBoolean(false)) {
+            deleteRejectedUpload(savedPath);
+            return unsupportedDocumentResponse();
+        }
+        JsonNode analysis = geminiAiService.analyzeDocument(extractedText, fileName);
+        if (!isSupportedDocument(analysis)) {
+            deleteRejectedUpload(savedPath);
+            return unsupportedDocumentResponse();
+        }
+
+        DocumentEntity created = analyzeAndPersist(docTitle, fileName, fileSize, mimeType, extractedText, savedPath,
+                analysis);
         return ResponseEntity.ok(created);
+    }
+
+    private boolean isSupportedDocument(JsonNode analysis) {
+        String type = analysis.path("document_type").asText("").toLowerCase();
+        String domain = analysis.path("domain_category").asText("").toUpperCase();
+        boolean healthInsurance = domain.equals("INSURANCE") &&
+                (type.equals("health_insurance") || type.equals("health_insurance_policy"));
+        boolean rentalAgreement = domain.equals("REAL_ESTATE") &&
+                (type.equals("rental_agreement") || type.equals("rental_lease_agreement"));
+        return healthInsurance || rentalAgreement;
+    }
+
+    private ResponseEntity<Map<String, String>> unsupportedDocumentResponse() {
+        return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(Map.of(
+                "error",
+                "This document type is not supported. ClauseGuard AI currently accepts only health insurance policies and rental agreements. Please upload one of these document types."));
+    }
+
+    private void deleteRejectedUpload(String savedPath) {
+        if (savedPath == null || savedPath.isBlank())
+            return;
+        try {
+            Files.deleteIfExists(Path.of(savedPath));
+        } catch (Exception ignored) {
+            /* Rejection must still be returned if cleanup fails. */ }
     }
 
     private DocumentEntity analyzeAndPersist(
@@ -85,9 +178,8 @@ public class DocumentController {
             long fileSize,
             String mimeType,
             String extractedText,
-            String savedPath) {
-
-        JsonNode analysis = geminiAiService.analyzeDocument(extractedText, fileName);
+            String savedPath,
+            JsonNode analysis) {
         String docId = "doc-" + UUID.randomUUID().toString().substring(0, 8);
         String now = Instant.now().toString();
         JsonNode riskNode = analysis.path("risk_summary");
@@ -152,7 +244,8 @@ public class DocumentController {
     public ResponseEntity<?> getDocument(@PathVariable String id) {
         return documentRepository.findById(id)
                 .<ResponseEntity<?>>map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Document not found")));
+                .orElseGet(
+                        () -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Document not found")));
     }
 
     @GetMapping("/{id}/clauses")

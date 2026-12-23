@@ -1,18 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import {
-  UploadCloud,
-  FileText,
-  ShieldAlert,
-  CheckCircle2,
-  Sparkles,
-  ArrowRight,
-  FileCheck,
-  Building2,
-  Briefcase,
-  HeartPulse,
-  LayoutDashboard
-} from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, FileCheck, LayoutDashboard } from 'lucide-react';
 
 export default function UploadAuditPage() {
   const navigate = useNavigate();
@@ -23,6 +11,8 @@ export default function UploadAuditPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [validationStatus, setValidationStatus] = useState('');
+  const [fileValidated, setFileValidated] = useState(false);
 
   useEffect(() => {
     fetch('/api/documents')
@@ -31,9 +21,57 @@ export default function UploadAuditPage() {
       .catch(err => console.error(err));
   }, []);
 
+  const handleFileSelection = async (file: File | undefined, input: HTMLInputElement) => {
+    setErrorMsg('');
+    setValidationStatus('');
+    setFileValidated(false);
+    setSelectedFile(null);
+    if (!file) return;
+
+    const extension = file.name.toLowerCase().split('.').pop();
+    if (extension !== 'pdf' && extension !== 'txt') {
+      setErrorMsg('Unsupported file format. Please select a PDF or TXT file.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setErrorMsg('File is larger than the 25MB limit.');
+      input.value = '';
+      return;
+    }
+
+    setSelectedFile(file);
+    setValidationStatus('Checking document contents...');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await fetch('/api/documents/validate', { method: 'POST', body: formData });
+      const result = await response.json();
+      if (!response.ok || !result.is_supported) {
+        setSelectedFile(null);
+        setValidationStatus('');
+        setErrorMsg(result.message || result.error || 'Unsupported document. Upload a health insurance policy or rental agreement.');
+        input.value = '';
+        return;
+      }
+      setFileValidated(true);
+      setValidationStatus(`Verified: ${result.document_type === 'health_insurance' ? 'Health Insurance' : 'Rental Agreement'}. You can now run the AI audit.`);
+    } catch (error) {
+      console.error(error);
+      setSelectedFile(null);
+      setValidationStatus('');
+      setErrorMsg('Could not verify this document. Please check that the backend is running and try again.');
+      input.value = '';
+    }
+  };
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile && !pastedText.trim() && !title.trim()) return;
+    if (selectedFile && !fileValidated) {
+      setErrorMsg('Please wait for document verification to finish before starting the audit.');
+      return;
+    }
 
     setUploading(true);
     setErrorMsg('');
@@ -80,7 +118,7 @@ export default function UploadAuditPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Document Audit & Intelligence Workspace</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Upload any contract, policy, or legal document for instant AI risk analysis, clause breakdown, and fairness scoring.
+            Upload a health insurance policy or rental agreement for AI-powered risk analysis, clause explanations, and practical guidance.
           </p>
         </div>
         <Link
@@ -97,13 +135,13 @@ export default function UploadAuditPage() {
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
             <h2 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
               <UploadCloud className="w-5 h-5 text-[#087F70]" />
-              Upload Contract or Paste Text
+              Upload Health Insurance or Rental Document
             </h2>
 
             <div className="mb-4 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-start gap-3">
               <Sparkles className="w-4 h-4 text-[#087F70] shrink-0 mt-0.5" />
               <div className="text-xs text-slate-700">
-                <span className="font-bold text-[#087F70]">Smart Document Auto-Detection:</span> Upload any PDF/TXT or paste text — Insurance, HR &amp; Leave Policies, Mobile/Product Specs, or Leases. AI automatically identifies the document type and adapts the audit &amp; comparison.
+                <span className="font-bold text-[#087F70]">Supported documents:</span> Health insurance policies and rental agreements only. Other document types will be rejected, even if their file format is supported.
               </div>
             </div>
 
@@ -126,10 +164,10 @@ export default function UploadAuditPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Contract Text Content</label>
+                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Document Text Content</label>
                 <textarea
                   rows={8}
-                  placeholder="Paste contract clauses, terms and conditions, or policy wording here for deep AI analysis..."
+                  placeholder="Paste health insurance policy wording or rental agreement text here for AI analysis..."
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
                   className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#087F70]/20 focus:border-[#087F70]"
@@ -138,20 +176,16 @@ export default function UploadAuditPage() {
 
               <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center hover:border-[#087F70] transition bg-slate-50/50">
                 <UploadCloud className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-                <p className="text-sm font-semibold text-slate-800">Upload a real PDF or Text document</p>
-                <p className="text-xs text-slate-500 mt-1">Supports PDF, TXT, Policy &amp; Product Spec sheets up to 25MB</p>
+                <p className="text-sm font-semibold text-slate-800">Upload a PDF or TXT document</p>
+                <p className="text-xs text-slate-500 mt-1">PDF and TXT files up to 25MB. Only health insurance and rental agreement content is accepted.</p>
                 <input
                   type="file"
-                  accept=".pdf,.txt,.md,.doc,.docx"
+                  accept=".pdf,.txt"
                   className="hidden"
                   onChange={(e) => {
-                    if (e.target.files && e.target.files[0]) {
-                      const f = e.target.files[0];
-                      setSelectedFile(f);
-                      if (!title.trim()) {
-                        setTitle(f.name.replace(/\.[^/.]+$/, ''));
-                      }
-                    }
+                    const f = e.target.files?.[0];
+                    if (f && !title.trim()) setTitle(f.name.replace(/\.[^/.]+$/, ''));
+                    void handleFileSelection(f, e.target);
                   }}
                   id="file-upload"
                 />
@@ -174,11 +208,16 @@ export default function UploadAuditPage() {
                     </button>
                   </div>
                 )}
+                {validationStatus && (
+                  <p className={`mt-3 text-xs font-semibold ${fileValidated ? 'text-emerald-700' : 'text-indigo-600'}`}>
+                    {fileValidated ? '✓ ' : '⏳ '}{validationStatus}
+                  </p>
+                )}
               </div>
 
               <button
                 type="submit"
-                disabled={uploading}
+                disabled={uploading || (!!selectedFile && !fileValidated)}
                 className="w-full py-3 bg-[#087F70] hover:bg-[#076b5e] text-white font-medium rounded-xl shadow-lg transition flex items-center justify-center gap-2 text-sm disabled:opacity-50"
               >
                 {uploading ? (

@@ -31,60 +31,60 @@ export default function AuditWorkspacePage() {
   const [impactModalClause, setImpactModalClause] = useState<any>(null);
   const [impactData, setImpactData] = useState<any>(null);
   const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState('');
 
   const handleShowImpact = async (clause: any) => {
     setImpactModalClause(clause);
     setImpactData(null);
+    setImpactError('');
     setImpactLoading(true);
+
+    // Keep a useful, evidence-aware display even if the AI service returns
+    // an incomplete payload. Do not invent a monetary amount or legal outcome.
+    const fallbackImpact = {
+      impact_summary: clause.plain_explanation || clause.risk_explanation ||
+        `This finding relates to the “${clause.section_title || 'selected clause'}” section. Review the wording below to understand when it applies.`,
+      financial_impact: clause.financial_implication ||
+        'The document does not quantify a specific monetary amount for this finding. Any cost will depend on the clause being triggered and the facts of the situation.',
+      practical_impact: clause.recommended_action ||
+        'Check the exact conditions, exceptions, deadlines and responsibilities in the quoted wording before relying on or accepting this clause.',
+      real_world_example: '',
+      mitigation_steps: []
+    };
+
     try {
       const res = await fetch('/api/clauses/impact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           clause_id: clause.id,
-          section_title: clause.section_title || 'Selected clause',
+          section_title: clause.section_title || 'Selected Clause',
           clause_text: clause.clause_text || '',
           risk_explanation: clause.plain_explanation || '',
-          financial_implication: clause.financial_implication || ''
+          financial_implication: clause.financial_implication || '',
+          recommended_action: clause.recommended_action || ''
         })
       });
 
-      const responseText = await res.text();
-      let payload: any = {};
-      try {
-        payload = responseText ? JSON.parse(responseText) : {};
-      } catch {
-        throw new Error('The impact service returned an unreadable response. Please try again.');
-      }
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(payload.message || payload.error || `Impact analysis failed (${res.status}).`);
+        throw new Error(data.message || data.error || `Impact analysis failed (${res.status}).`);
       }
 
-      // Accept both a direct JSON object and common API response wrappers.
-      const data = payload.data || payload.result || payload;
-      const readText = (...keys: string[]) => {
-        for (const key of keys) {
-          const value = data?.[key];
-          if (typeof value === 'string' && value.trim()) return value.trim();
-        }
-        return '';
-      };
-      const mitigation = data?.mitigation_steps || data?.mitigationSteps || [];
+      // Accept both snake_case (backend contract) and camelCase payloads.
       const normalized = {
-        impact_summary: readText('impact_summary', 'impactSummary', 'how_this_impacts_you'),
-        financial_impact: readText('financial_impact', 'financialImpact'),
-        practical_impact: readText('practical_impact', 'practicalImpact', 'legal_impact', 'legalImpact'),
-        real_world_example: readText('real_world_example', 'realWorldExample'),
-        mitigation_steps: Array.isArray(mitigation) ? mitigation.filter((step: any) => typeof step === 'string' && step.trim()) : []
+        impact_summary: data.impact_summary || data.impactSummary || fallbackImpact.impact_summary,
+        financial_impact: data.financial_impact || data.financialImpact || fallbackImpact.financial_impact,
+        practical_impact: data.practical_impact || data.practicalImpact || data.legal_impact || data.legalImpact || fallbackImpact.practical_impact,
+        real_world_example: data.real_world_example || data.realWorldExample || '',
+        mitigation_steps: Array.isArray(data.mitigation_steps) ? data.mitigation_steps :
+          Array.isArray(data.mitigationSteps) ? data.mitigationSteps : []
       };
-
-      if (!normalized.impact_summary && !normalized.financial_impact && !normalized.practical_impact) {
-        throw new Error('The AI returned no impact explanation. Check the backend and Gemini API configuration, then try again.');
-      }
       setImpactData(normalized);
     } catch (err) {
       console.error('Impact analysis request failed:', err);
-      setImpactData({ error: err instanceof Error ? err.message : 'Could not load impact analysis. Please try again.' });
+      setImpactData(fallbackImpact);
+      setImpactError('AI analysis could not be loaded. Showing an explanation based on the extracted clause details instead.');
     } finally {
       setImpactLoading(false);
     }
@@ -489,25 +489,26 @@ export default function AuditWorkspacePage() {
                   <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-[#087F70]"></div>
                   Analyzing how this risk impacts you...
                 </div>
-              ) : impactData?.error ? (
-                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
-                  {impactData.error}
-                </div>
               ) : impactData ? (
                 <>
+                  {impactError && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800" role="status">
+                      {impactError}
+                    </div>
+                  )}
                   <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">How This Impacts You</p>
-                    <p className="text-sm text-slate-900 mt-1 leading-relaxed">{impactData.impact_summary || 'The clause does not provide enough detail to determine a more specific personal impact.'}</p>
+                    <p className="text-sm text-slate-900 mt-1 leading-relaxed">{impactData.impact_summary || 'No summary was returned for this clause.'}</p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3.5 rounded-xl bg-red-50 border border-red-100">
                       <p className="text-[11px] font-bold uppercase text-[#DC6157]">Financial Impact</p>
-                      <p className="text-xs text-slate-700 mt-1">{impactData.financial_impact || 'No specific amount or calculation is stated in the available clause text.'}</p>
+                      <p className="text-xs text-slate-700 mt-1">{impactData.financial_impact || 'No specific financial impact was identified in the available clause details.'}</p>
                     </div>
                     <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-100">
                       <p className="text-[11px] font-bold uppercase text-blue-700">Practical / Legal Impact</p>
-                      <p className="text-xs text-slate-700 mt-1">{impactData.practical_impact || 'The practical effect cannot be determined from the available clause details.'}</p>
+                      <p className="text-xs text-slate-700 mt-1">{impactData.practical_impact || 'Review the clause wording and its applicable conditions.'}</p>
                     </div>
                   </div>
 

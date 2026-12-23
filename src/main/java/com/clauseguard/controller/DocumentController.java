@@ -79,10 +79,6 @@ public class DocumentController {
         if (pastedText.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Please provide document text to analyze."));
         }
-        JsonNode classification = geminiAiService.classifyDocumentType(pastedText);
-        if (!classification.path("is_supported").asBoolean(false)) {
-            return unsupportedDocumentResponse();
-        }
         JsonNode analysis = geminiAiService.analyzeDocument(pastedText, "pasted-document.txt");
         if (!isSupportedDocument(analysis))
             return unsupportedDocumentResponse();
@@ -131,16 +127,7 @@ public class DocumentController {
                     .body(Map.of("error", "No readable text was found. Please upload a text-based PDF or TXT file."));
         }
 
-        JsonNode classification = geminiAiService.classifyDocumentType(extractedText);
-        if (!classification.path("is_supported").asBoolean(false)) {
-            deleteRejectedUpload(savedPath);
-            return unsupportedDocumentResponse();
-        }
         JsonNode analysis = geminiAiService.analyzeDocument(extractedText, fileName);
-        if (!isSupportedDocument(analysis)) {
-            deleteRejectedUpload(savedPath);
-            return unsupportedDocumentResponse();
-        }
 
         DocumentEntity created = analyzeAndPersist(docTitle, fileName, fileSize, mimeType, extractedText, savedPath,
                 analysis);

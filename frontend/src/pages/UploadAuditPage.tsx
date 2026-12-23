@@ -47,15 +47,15 @@ export default function UploadAuditPage() {
       formData.append('file', file);
       const response = await fetch('/api/documents/validate', { method: 'POST', body: formData });
       const result = await response.json();
-      if (!response.ok || !result.is_supported) {
+      if (!response.ok) {
         setSelectedFile(null);
         setValidationStatus('');
-        setErrorMsg(result.message || result.error || 'Unsupported document. Upload a health insurance policy or rental agreement.');
+        setErrorMsg(result.message || result.error || 'Could not read this document. Please upload a valid text-based PDF or TXT file.');
         input.value = '';
         return;
       }
       setFileValidated(true);
-      setValidationStatus(`Verified: ${result.document_type === 'health_insurance' ? 'Health Insurance' : 'Rental Agreement'}. You can now run the AI audit.`);
+      setValidationStatus('Document ready. You can now run the AI audit.');
     } catch (error) {
       console.error(error);
       setSelectedFile(null);
@@ -135,15 +135,8 @@ export default function UploadAuditPage() {
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
             <h2 className="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
               <UploadCloud className="w-5 h-5 text-[#087F70]" />
-              Upload Health Insurance or Rental Document
+              Upload Document
             </h2>
-
-            <div className="mb-4 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-start gap-3">
-              <Sparkles className="w-4 h-4 text-[#087F70] shrink-0 mt-0.5" />
-              <div className="text-xs text-slate-700">
-                <span className="font-bold text-[#087F70]">Supported documents:</span> Health insurance policies and rental agreements only. Other document types will be rejected, even if their file format is supported.
-              </div>
-            </div>
 
             {errorMsg && (
               <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">

@@ -143,7 +143,9 @@ public class GeminiAiService {
                 }
 
                 try {
-                        String snippet = text.length() > 30000 ? text.substring(0, 30000) : text;
+                        // Send the complete extracted document so schedules, annexures,
+                        // procedure lists, and later-page limits are available to Gemini.
+                        String completeDocument = text;
                         String prompt = """
                                         You are ClauseGuard AI, an intelligent multi-domain document analyzer.
                                         STEP 1: First inspect the document text and file name "%s" to determine what kind of document it is:
@@ -152,8 +154,10 @@ public class GeminiAiService {
                                         - Any other document must be classified with its actual non-supported domain and document_type. Never label a non-insurance or non-rental document as supported just because its filename contains a matching word.
 
                                         STEP 2: Adapt your analysis to the detected domain:
-                                        - For health_insurance ("INSURANCE"): extract financial traps, lock-ins, exclusions, obligations, fairness_score (0-100), estimated_exposure in INR, and populate key_metrics with these exact keys whenever mentioned in the document:
+                                        - For health_insurance ("INSURANCE"): extract financial traps, lock-ins, exclusions, obligations, fairness_score (0-100), estimated_exposure in INR, and populate key_metrics with these exact keys whenever mentioned in the document. Include "Policy Number" only when an actual issued policy/certificate number is clearly present; otherwise set it to null:
                                           "Sum Insured" (e.g. "₹10,00,000" or "₹15,00,000"), "Room Rent Cap" (e.g. "1% / day (₹10,000)" or "Single Private A/C (No Cap)"), "Proportionate Deduction" ("Yes" or "No"), "Co-Pay" (e.g. "0%" or "10%"), "Pre-Existing Waiting" (e.g. "36 months").
+                                        - Populate calculator_values only from the complete uploaded document. Never take Sum Insured from examples, sample calculations, generic plans, brochures, benefit tables, or other products. Use only a clearly identified value in the issued member policy schedule/certificate; otherwise set it to null.
+                                        - Set is_issued_policy true only when a valid actual policy/certificate number is present. Keep every unclear calculator field null and record the reason in extraction_notes. Do not calculate missing values or use defaults.
                                         - For rental_agreement ("REAL_ESTATE"): extract lock-in, deposit forfeiture, notice rules, fairness_score (0-100), estimated_exposure in INR, and populate key_metrics with these exact keys whenever mentioned:
                                           "Monthly Rent" (e.g. "₹35,000"), "Security Deposit" (e.g. "₹1,00,000"), "Lock-in Period" (e.g. "6 months"), "Notice Period" (e.g. "1 month").
                                         - For any other unsupported document: classify with its actual domain_category and document_type.
@@ -171,6 +175,22 @@ public class GeminiAiService {
                                           "fairness_score": 75,
                                           "risk_summary": { "high": 1, "medium": 2, "low": 1, "safe": 4 },
                                           "estimated_exposure": 25000,
+                                          "calculator_values": {
+                                            "policy_number": "actual issued policy/certificate number or null",
+                                            "is_issued_policy": true,
+                                            "sum_insured": number or null,
+                                            "sum_insured_source": "schedule/certificate reference or null",
+                                            "procedures": ["all explicitly named procedures"],
+                                            "procedure_limits": [{"procedure":"exact procedure name","limit":"exact limit or null","limit_amount":number or null,"condition":"exact applicability condition or null"}],
+                                            "room_rent_limit_per_day": number or null,
+                                            "room_rent_limit_percentage": number or null,
+                                            "room_rent_conditions": ["all room/ICU alternatives and conditions"],
+                                            "copay_percentage": number or null,
+                                            "copay_conditions": "exact applicability or null",
+                                            "proportionate_deduction": true|false|null,
+                                            "hospital_days": number or null,
+                                            "extraction_notes": ["uncertainties or missing values"]
+                                          },
                                           "key_metrics": {
                                             "Key Attribute 1": "Value 1",
                                             "Key Attribute 2": "Value 2",
@@ -198,12 +218,16 @@ public class GeminiAiService {
 
                                         Document Text:
                                         %s
-                                        """
-                                        .formatted(fileName, snippet);
+                                        """;
+                        // Do not use String.formatted here: the policy prompt contains
+                        // literal percentages (10%, 50%, etc.), which formatted() treats
+                        // as conversion tokens and throws "Conversion = ...".
+                        prompt = prompt.replaceFirst("%s", java.util.regex.Matcher.quoteReplacement(fileName));
+                        prompt = prompt.replaceFirst("%s", java.util.regex.Matcher.quoteReplacement(completeDocument));
 
                         GenerateContentConfig config = GenerateContentConfig.builder()
                                         .responseMimeType("application/json")
-                                        .temperature(0.2f)
+                                        .temperature(0.1f)
                                         .build();
 
                         GenerateContentResponse response = client.models.generateContent(modelName, prompt, config);
@@ -213,7 +237,8 @@ public class GeminiAiService {
                         }
                         return objectMapper.readTree(raw);
                 } catch (Exception e) {
-                        log.warn("Gemini analysis failed, falling back to heuristic analysis: {}", e.getMessage());
+                        log.warn("Gemini analysis failed ({}: {}), falling back to heuristic analysis",
+                                        e.getClass().getSimpleName(), e.getMessage(), e);
                         return getFallbackAnalysis(fileName, text);
                 }
         }

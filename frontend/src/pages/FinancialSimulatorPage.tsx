@@ -11,80 +11,6 @@ import {
   HeartPulse
 } from 'lucide-react';
 
-const SURGERY_PRESETS: Record<string, {
-  label: string;
-  hospitalBill: number;
-  hospitalDays: number;
-  roomRentPerDay: number;
-  doctorCharges: number;
-  surgeonCharges: number;
-  medicinesAndConsumables: number;
-}> = {
-  'General Surgery': {
-    label: 'General / Custom Surgery',
-    hospitalBill: 180000,
-    hospitalDays: 5,
-    roomRentPerDay: 15000,
-    doctorCharges: 30000,
-    surgeonCharges: 50000,
-    medicinesAndConsumables: 45000,
-  },
-  'Cataract Surgery': {
-    label: 'Cataract Surgery (Daycare)',
-    hospitalBill: 55000,
-    hospitalDays: 1,
-    roomRentPerDay: 8000,
-    doctorCharges: 8000,
-    surgeonCharges: 25000,
-    medicinesAndConsumables: 14000,
-  },
-  'Appendectomy': {
-    label: 'Appendectomy (Laparoscopic)',
-    hospitalBill: 110000,
-    hospitalDays: 3,
-    roomRentPerDay: 10000,
-    doctorCharges: 18000,
-    surgeonCharges: 38000,
-    medicinesAndConsumables: 24000,
-  },
-  'Gallbladder (Laparoscopic)': {
-    label: 'Gallbladder Removal (Cholecystectomy)',
-    hospitalBill: 135000,
-    hospitalDays: 3,
-    roomRentPerDay: 12000,
-    doctorCharges: 20000,
-    surgeonCharges: 45000,
-    medicinesAndConsumables: 34000,
-  },
-  'Maternity / C-Section': {
-    label: 'Maternity / C-Section Delivery',
-    hospitalBill: 160000,
-    hospitalDays: 4,
-    roomRentPerDay: 12000,
-    doctorCharges: 28000,
-    surgeonCharges: 48000,
-    medicinesAndConsumables: 36000,
-  },
-  'Knee Replacement': {
-    label: 'Knee Replacement (Orthopedic)',
-    hospitalBill: 350000,
-    hospitalDays: 6,
-    roomRentPerDay: 15000,
-    doctorCharges: 45000,
-    surgeonCharges: 120000,
-    medicinesAndConsumables: 95000,
-  },
-  'Cardiac Bypass (CABG)': {
-    label: 'Cardiac Bypass Surgery (CABG)',
-    hospitalBill: 550000,
-    hospitalDays: 8,
-    roomRentPerDay: 18000,
-    doctorCharges: 75000,
-    surgeonCharges: 180000,
-    medicinesAndConsumables: 151000,
-  },
-};
-
 export default function FinancialSimulatorPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialDocId = searchParams.get('docId') || '';
@@ -92,16 +18,17 @@ export default function FinancialSimulatorPage() {
   const [documents, setDocuments] = useState<any[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string>(initialDocId);
   const [scenarioType, setScenarioType] = useState<'health_insurance' | 'rental_termination'>('health_insurance');
-  const [surgeryType, setSurgeryType] = useState('General Surgery');
-  const [sumInsured, setSumInsured] = useState(1000000);
-  const [hospitalBill, setHospitalBill] = useState(180000);
-  const [roomRentPerDay, setRoomRentPerDay] = useState(15000);
-  const [eligibleRoomRentPerDay, setEligibleRoomRentPerDay] = useState(10000);
-  const [hospitalDays, setHospitalDays] = useState(5);
-  const [doctorCharges, setDoctorCharges] = useState(30000);
-  const [surgeonCharges, setSurgeonCharges] = useState(50000);
-  const [medicinesAndConsumables, setMedicinesAndConsumables] = useState(45000);
-  const [coPayPercentage, setCoPayPercentage] = useState(10);
+  const [surgeryType, setSurgeryType] = useState('');
+  const [sumInsured, setSumInsured] = useState(0);
+  const [hospitalBill, setHospitalBill] = useState(0);
+  const [roomRentPerDay, setRoomRentPerDay] = useState(0);
+  const [eligibleRoomRentPerDay, setEligibleRoomRentPerDay] = useState(0);
+  const [procedureLimitAmount, setProcedureLimitAmount] = useState<number | ''>('');
+  const [hospitalDays, setHospitalDays] = useState(0);
+  const [doctorCharges, setDoctorCharges] = useState(0);
+  const [surgeonCharges, setSurgeonCharges] = useState(0);
+  const [medicinesAndConsumables, setMedicinesAndConsumables] = useState(0);
+  const [coPayPercentage, setCoPayPercentage] = useState(0);
   const [hasProportionateDeduction, setHasProportionateDeduction] = useState(true);
 
   // Rental params
@@ -112,19 +39,32 @@ export default function FinancialSimulatorPage() {
 
   const [result, setResult] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [documentMessage, setDocumentMessage] = useState('');
+  const [calculatorValues, setCalculatorValues] = useState<any>(null);
+  const [invalidExtraction, setInvalidExtraction] = useState(false);
 
   const handleSurgeryChange = (selected: string) => {
     setSurgeryType(selected);
-    const preset = SURGERY_PRESETS[selected];
-    if (preset) {
-      setHospitalBill(preset.hospitalBill);
-      setHospitalDays(preset.hospitalDays);
-      setRoomRentPerDay(preset.roomRentPerDay);
-      setDoctorCharges(preset.doctorCharges);
-      setSurgeonCharges(preset.surgeonCharges);
-      setMedicinesAndConsumables(preset.medicinesAndConsumables);
-    }
+    const limit = procedureLimits.find((item: any) => String(item.procedure || item.name || '').toLowerCase() === selected.toLowerCase());
+    setProcedureLimitAmount(limit?.limit_amount ?? '');
+    setResult(null);
   };
+
+  const selectedDocument = documents.find((document: any) => document.id === selectedDocId);
+  const procedureMetric = calculatorValues?.procedures;
+  const procedureLimits: any[] = Array.isArray(calculatorValues?.procedure_limits) ? calculatorValues.procedure_limits : [];
+  const documentProcedures: string[] = Array.isArray(procedureMetric)
+    ? procedureMetric.map((procedure: any) => typeof procedure === 'string' ? procedure : String(procedure.procedure || procedure.name || '')).filter(Boolean)
+    : typeof procedureMetric === 'string'
+      ? procedureMetric.split(/[,;\n]/).map((item: string) => item.trim()).filter(Boolean)
+      : [];
+  const roomRentConditions: string[] = Array.isArray(calculatorValues?.room_rent_conditions)
+    ? calculatorValues.room_rent_conditions.map(String)
+    : calculatorValues?.room_rent_conditions ? [String(calculatorValues.room_rent_conditions)] : [];
+  const copayCondition = calculatorValues?.copay_conditions ? String(calculatorValues.copay_conditions) : '';
+  const selectedProcedureLimit = procedureLimits.find((item: any) =>
+    String(item.procedure || item.name || '').toLowerCase() === surgeryType.toLowerCase()
+  );
 
   const parseMoney = (raw: string): number | null => {
     if (!raw) return null;
@@ -136,8 +76,23 @@ export default function FinancialSimulatorPage() {
     return numMatch ? Math.round(parseFloat(numMatch[0])) : null;
   };
 
+  const clearHealthCalculator = () => {
+    setSurgeryType(''); setSumInsured(0); setHospitalBill(0); setRoomRentPerDay(0);
+    setEligibleRoomRentPerDay(0); setHospitalDays(0); setDoctorCharges(0);
+    setSurgeonCharges(0); setMedicinesAndConsumables(0); setCoPayPercentage(0);
+    setHasProportionateDeduction(false); setMonthlyRent(0); setDepositAmount(0);
+    setMonthsCompleted(0); setLockInMonths(0); setResult(null);
+    setDocumentMessage('This appears to be a pre-purchase document. You can use the general calculator provided below.');
+  };
+
   const applyDocumentPolicy = async (doc: any) => {
     if (!doc) return;
+    setInvalidExtraction(false);
+    let savedCalculator: any = null;
+    try {
+      const profileResponse = await fetch(`/api/documents/${doc.id}/calculator-profile`);
+      if (profileResponse.ok) savedCalculator = await profileResponse.json();
+    } catch {}
     let clausesText = '';
     try {
       const clsRes = await fetch(`/api/documents/${doc.id}/clauses`);
@@ -149,23 +104,46 @@ export default function FinancialSimulatorPage() {
       }
     } catch {}
 
-    let metrics: Record<string, any> = {};
-    if (doc.key_metrics && typeof doc.key_metrics === 'object') {
+    let metrics: Record<string, any> = savedCalculator?.calculator_values || {};
+    setCalculatorValues(metrics);
+    const documentLooksRental =
+      (doc.document_type || '').toLowerCase().includes('rent') ||
+      (doc.domain_category || '').toUpperCase() === 'REAL_ESTATE' ||
+      /rental|lease|tenant|landlord/.test(`${doc.title || ''} ${doc.summary || ''}`.toLowerCase());
+    setScenarioType(documentLooksRental ? 'rental_termination' : 'health_insurance');
+    const extractionNotes = Array.isArray(metrics.extraction_notes)
+      ? metrics.extraction_notes.map((note: any) => String(note).toLowerCase()).join(' ')
+      : '';
+    const isWrongDocumentType = extractionNotes.includes('rental agreement') &&
+      extractionNotes.includes('not a health insurance policy');
+    if (isWrongDocumentType) {
+      clearHealthCalculator();
+      setInvalidExtraction(true);
+      setDocumentMessage('');
+      setScenarioType(documentLooksRental ? 'rental_termination' : 'health_insurance');
+      return;
+    }
+    if (savedCalculator?.issued_policy && metrics.is_issued_policy === false) {
+      clearHealthCalculator();
+      setScenarioType('health_insurance');
+      return;
+    }
+    if (!savedCalculator && doc.key_metrics && typeof doc.key_metrics === 'object') {
       metrics = doc.key_metrics;
-    } else if (typeof doc.key_metrics === 'string') {
+    } else if (!savedCalculator && typeof doc.key_metrics === 'string') {
       try { metrics = JSON.parse(doc.key_metrics); } catch {}
     }
 
     const findMetric = (patterns: string[]): string => {
       for (const [k, v] of Object.entries(metrics)) {
-        const lk = k.toLowerCase();
+        const lk = k.toLowerCase().replace(/_/g, ' ');
         if (patterns.some(p => lk.includes(p))) return String(v ?? '');
       }
       return '';
     };
 
     const fullText = `${doc.title || ''} ${doc.summary || ''} ${doc.content_text || ''} ${clausesText}`.toLowerCase();
-    const isRental = (doc.document_type || '').toLowerCase().includes('rent') || doc.domain_category === 'REAL_ESTATE';
+    const isRental = documentLooksRental;
 
     if (isRental) {
       const rentStr = findMetric(['monthly rent', 'rent']) || (fullText.match(/monthly rent[^0-9₹]*₹?\s*([\d,]+(?:\.\d+)?(?:\s*(?:l|lakh|lakhs))?)/i)?.[1] || '');
@@ -191,15 +169,25 @@ export default function FinancialSimulatorPage() {
       return;
     }
 
-    const sumStr = findMetric(['sum insured', 'coverage', 'sum_insured']) ||
+    const policyNumber = String(metrics.policy_number || '') || findMetric(['policy number', 'policy no', 'certificate number', 'certificate no'])
+      || (fullText.match(/(?:policy|certificate)\s*(?:number|no\.?|#)\s*[:\-]?\s*([a-z0-9][a-z0-9\-/]{4,})/i)?.[1] || '');
+    const issuedPolicy = savedCalculator?.issued_policy === true || metrics.is_issued_policy === true;
+    if (!issuedPolicy && (!policyNumber || /not (provided|available|applicable)|sample|example|illustrative/i.test(policyNumber))) {
+      clearHealthCalculator();
+      setScenarioType('health_insurance');
+      return;
+    }
+    setDocumentMessage('Issued policy detected. Please verify calculator values which were loaded from the saved audit data.');
+
+    const sumStr = metrics.sum_insured != null ? String(metrics.sum_insured) : findMetric(['sum insured', 'coverage']) ||
       (fullText.match(/sum insured[^0-9₹]*₹?\s*([\d,]+(?:\.\d+)?(?:\s*(?:l|lakh|lakhs|cr|crore))?)/i)?.[1] || '') ||
       (doc.title || '');
     const parsedSum = parseMoney(sumStr);
-    const nextSum = parsedSum && parsedSum >= 50000 ? parsedSum : 1000000;
+    const nextSum = parsedSum && parsedSum >= 50000 ? parsedSum : 0;
 
-    const roomStr = findMetric(['room rent', 'room limit', 'room']) || '';
+    const roomStr = metrics.room_rent_limit_per_day != null ? String(metrics.room_rent_limit_per_day) : findMetric(['room rent', 'room limit', 'room']) || '';
     const lowerRoom = roomStr.toLowerCase();
-    let nextEligibleRoom = 10000;
+    let nextEligibleRoom = 0;
     let nextProp = false;
 
     const noCapInDoc = lowerRoom.includes('actual') || lowerRoom.includes('no cap') || lowerRoom.includes('no limit') ||
@@ -217,17 +205,17 @@ export default function FinancialSimulatorPage() {
         nextEligibleRoom = Math.round(nextSum * 0.01);
       } else {
         const roomRegex = fullText.match(/room rent[^0-9₹]{0,30}₹?\s*([\d,]+)\s*(?:per day|\/day)/i);
-        nextEligibleRoom = roomRegex ? (parseMoney(roomRegex[1]) || 10000) : Math.round(nextSum * 0.01);
+        nextEligibleRoom = roomRegex ? (parseMoney(roomRegex[1]) || 0) : (nextSum > 0 ? Math.round(nextSum * 0.01) : 0);
       }
-      const propStr = findMetric(['proportionate']);
-      if (propStr.toLowerCase().includes('no') || fullText.includes('no proportionate')) {
+      const propStr = metrics.proportionate_deduction == null ? findMetric(['proportionate']) : String(metrics.proportionate_deduction);
+      if (metrics.proportionate_deduction === false || propStr.toLowerCase().includes('no') || fullText.includes('no proportionate')) {
         nextProp = false;
       } else if (propStr.toLowerCase().includes('yes') || fullText.includes('proportionate deduction')) {
         nextProp = true;
       }
     }
 
-    const copayStr = findMetric(['co-pay', 'copay']) || '';
+    const copayStr = metrics.copay_percentage != null ? `${metrics.copay_percentage}%` : findMetric(['co-pay', 'copay']) || '';
     let nextCopay = 0;
     const copayMatch = copayStr.match(/(\d+(?:\.\d+)?)\s*%/) || fullText.match(/(\d+(?:\.\d+)?)\s*%\s*co-?pay/i);
     if (copayStr.toLowerCase().includes('no') || copayStr.toLowerCase().includes('nil') || fullText.includes('zero co-pay') || fullText.includes('no co-pay')) {
@@ -236,14 +224,20 @@ export default function FinancialSimulatorPage() {
       nextCopay = Number(copayMatch[1]);
     }
 
+    const savedProcedures = findMetric(['procedures', 'procedure', 'surgery']);
+    const firstProcedure = savedProcedures.split(/[,;\n]/).map(item => item.trim()).filter(Boolean)[0] || '';
+
     setScenarioType('health_insurance');
+    setSurgeryType(firstProcedure);
+    const firstLimit = procedureLimits.find((item: any) => String(item.procedure || item.name || '').toLowerCase() === firstProcedure.toLowerCase());
+    setProcedureLimitAmount(firstLimit?.limit_amount ?? '');
     setSumInsured(nextSum);
     setEligibleRoomRentPerDay(nextEligibleRoom);
     setHasProportionateDeduction(nextProp);
     setCoPayPercentage(nextCopay);
 
     await executeSimulation(doc.id, 'health_insurance', {
-      surgeryType,
+      surgeryType: firstProcedure,
       sumInsured: nextSum,
       hospitalBill,
       roomRentPerDay,
@@ -262,6 +256,10 @@ export default function FinancialSimulatorPage() {
     scenario: 'health_insurance' | 'rental_termination',
     inputParams: Record<string, any>
   ) => {
+    if (invalidExtraction && scenario === 'health_insurance') {
+      setResult(null);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch('/api/simulations', {
@@ -369,6 +367,7 @@ export default function FinancialSimulatorPage() {
                 </option>
               ))}
             </select>
+            {!invalidExtraction && documentMessage && <p className="mt-2 text-xs text-slate-500">{documentMessage}</p>}
           </div>
 
           {!selectedDocId ? (
@@ -385,6 +384,7 @@ export default function FinancialSimulatorPage() {
             <button
               onClick={() => {
                 setScenarioType('health_insurance');
+                if (invalidExtraction) { setResult(null); return; }
                 void executeSimulation(selectedDocId, 'health_insurance', {
                   surgeryType,
                   sumInsured,
@@ -410,6 +410,7 @@ export default function FinancialSimulatorPage() {
             <button
               onClick={() => {
                 setScenarioType('rental_termination');
+                if (invalidExtraction) { setResult(null); return; }
                 void executeSimulation(selectedDocId, 'rental_termination', {
                   monthlyRent,
                   depositAmount,
@@ -429,40 +430,67 @@ export default function FinancialSimulatorPage() {
 
           {scenarioType === 'health_insurance' ? (
             <div className="space-y-4">
-              <div>
+              {calculatorValues?.is_issued_policy && <div>
                 <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Type of Surgery / Procedure</label>
                 <select
                   value={surgeryType}
                   onChange={(e) => handleSurgeryChange(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087F70]/20 focus:border-[#087F70]"
                 >
-                  {Object.entries(SURGERY_PRESETS).map(([key, preset]) => (
-                    <option key={key} value={key}>
-                      {preset.label}
-                    </option>
-                  ))}
+                  {documentProcedures.map((procedure) => <option key={procedure} value={procedure}>{procedure}</option>)}
                 </select>
-              </div>
+                {false && selectedProcedureLimit && (
+                  <div className="mt-2 space-y-1">
+                    <label className="block text-xs font-semibold text-slate-700 uppercase">Procedure Limit Amount (₹)</label>
+                    <input
+                      type="number"
+                      readOnly
+                      value={selectedProcedureLimit.limit_amount ?? ''}
+                      className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-sm"
+                    />
+                    <p className="text-[10px] text-slate-500">
+                      {selectedProcedureLimit.limit || 'Limit amount extracted from the selected procedure.'}
+                      {selectedProcedureLimit.condition ? ` — ${selectedProcedureLimit.condition}` : ''}
+                    </p>
+                  </div>
+                )}
+              </div>}
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Sum Insured (₹)</label>
                   <input
                     type="number"
-                    value={sumInsured}
+                    value={sumInsured || ''}
                     onChange={(e) => setSumInsured(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Total Hospital Bill (₹)</label>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Applicable Procedure Limit (₹)</label>
                   <input
                     type="number"
-                    value={hospitalBill}
-                    onChange={(e) => setHospitalBill(Number(e.target.value))}
+                    value={procedureLimitAmount}
+                    onChange={(e) => setProcedureLimitAmount(e.target.value === '' ? '' : Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
+                  {selectedProcedureLimit && (selectedProcedureLimit.limit || selectedProcedureLimit.condition) && (
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      {selectedProcedureLimit.limit || ''}
+                      {selectedProcedureLimit.condition ? ` — ${selectedProcedureLimit.condition}` : ''}
+                    </p>
+                  )}
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Total Hospital Bill</label>
+                <input
+                  type="number"
+                  value={hospitalBill || ''}
+                  onChange={(e) => setHospitalBill(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -470,7 +498,7 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Actual Room Rent / Day (₹)</label>
                   <input
                     type="number"
-                    value={roomRentPerDay}
+                    value={roomRentPerDay || ''}
                     onChange={(e) => setRoomRentPerDay(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
@@ -479,10 +507,15 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Policy Room Limit / Day (₹)</label>
                   <input
                     type="number"
-                    value={eligibleRoomRentPerDay}
+                    value={eligibleRoomRentPerDay || ''}
                     onChange={(e) => setEligibleRoomRentPerDay(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
+                  {roomRentConditions.length > 0 && (
+                    <div className="mt-1 text-[10px] text-slate-500 space-y-0.5">
+                      {roomRentConditions.map((condition, index) => <p key={index}>{condition}</p>)}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -491,7 +524,7 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Hospital Days</label>
                   <input
                     type="number"
-                    value={hospitalDays}
+                    value={hospitalDays || ''}
                     onChange={(e) => setHospitalDays(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
@@ -500,10 +533,26 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Co-Pay (%)</label>
                   <input
                     type="number"
-                    value={coPayPercentage}
+                    value={coPayPercentage || ''}
                     onChange={(e) => setCoPayPercentage(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
+                  {copayCondition && <p className="mt-1 text-[10px] text-slate-500">{copayCondition}</p>}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Doctor Charges</label>
+                  <input type="number" value={doctorCharges || ''} onChange={(e) => setDoctorCharges(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Surgeon Charges</label>
+                  <input type="number" value={surgeonCharges || ''} onChange={(e) => setSurgeonCharges(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Medicines & Consumables</label>
+                  <input type="number" value={medicinesAndConsumables || ''} onChange={(e) => setMedicinesAndConsumables(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                 </div>
               </div>
 
@@ -512,7 +561,25 @@ export default function FinancialSimulatorPage() {
                   type="checkbox"
                   id="prop-ded"
                   checked={hasProportionateDeduction}
-                  onChange={(e) => setHasProportionateDeduction(e.target.checked)}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    setHasProportionateDeduction(enabled);
+                    if (selectedDocId && !invalidExtraction) {
+                      void executeSimulation(selectedDocId, 'health_insurance', {
+                        surgeryType,
+                        sumInsured,
+                        hospitalBill,
+                        roomRentPerDay,
+                        eligibleRoomRentPerDay,
+                        hospitalDays,
+                        doctorCharges,
+                        surgeonCharges,
+                        medicinesAndConsumables,
+                        coPayPercentage,
+                        hasProportionateDeduction: enabled
+                      });
+                    }
+                  }}
                   className="rounded text-[#087F70] focus:ring-[#087F70]"
                 />
                 <label htmlFor="prop-ded" className="text-xs font-medium text-slate-700">
@@ -527,7 +594,7 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Monthly Rent (₹)</label>
                   <input
                     type="number"
-                    value={monthlyRent}
+                    value={monthlyRent || ''}
                     onChange={(e) => setMonthlyRent(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
@@ -536,7 +603,7 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Security Deposit (₹)</label>
                   <input
                     type="number"
-                    value={depositAmount}
+                    value={depositAmount || ''}
                     onChange={(e) => setDepositAmount(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
@@ -548,7 +615,7 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Months Completed</label>
                   <input
                     type="number"
-                    value={monthsCompleted}
+                    value={monthsCompleted || ''}
                     onChange={(e) => setMonthsCompleted(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
@@ -557,7 +624,7 @@ export default function FinancialSimulatorPage() {
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Lock-in Period (Months)</label>
                   <input
                     type="number"
-                    value={lockInMonths}
+                    value={lockInMonths || ''}
                     onChange={(e) => setLockInMonths(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />

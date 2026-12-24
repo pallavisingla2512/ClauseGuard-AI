@@ -52,6 +52,9 @@ public class FinancialSimulatorService {
 
         double proportionateDeduction = 0;
         double otherExpenses = doctorCharges + surgeonCharges + medicinesAndConsumables;
+        // Keep the total bill consistent with the itemized expenses when users enter
+        // the associated charges but leave the total blank or lower than their sum.
+        hospitalBill = Math.max(hospitalBill, actualRoomTotal + otherExpenses);
 
         if (hasProportionateDeduction && roomRentPerDay > eligibleRoomRentPerDay && eligibleRoomRentPerDay > 0 && actualRoomTotal > 0) {
             double ratio = eligibleRoomTotal / actualRoomTotal;

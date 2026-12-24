@@ -7,6 +7,8 @@ import com.clauseguard.service.GeminiAiService;
 import com.clauseguard.service.PdfExtractionService;
 import com.clauseguard.service.PdfReportService;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -40,6 +42,7 @@ public class DocumentController {
     private final PdfExtractionService pdfExtractionService;
     private final PdfReportService pdfReportService;
     private final GeminiAiService geminiAiService;
+    private final ObjectMapper objectMapper;
 
     @GetMapping
     public ResponseEntity<List<DocumentEntity>> listDocuments() {
@@ -247,6 +250,30 @@ public class DocumentController {
     @GetMapping("/{id}/clauses")
     public ResponseEntity<List<ClauseEntity>> getClauses(@PathVariable String id) {
         return ResponseEntity.ok(clauseRepository.findByDocumentId(id));
+    }
+
+    @GetMapping("/{id}/calculator-profile")
+    public ResponseEntity<?> getCalculatorProfile(@PathVariable String id,
+            @RequestParam(defaultValue = "false") boolean refresh) throws Exception {
+        DocumentEntity document = documentRepository.findById(id).orElse(null);
+        if (document == null) return ResponseEntity.notFound().build();
+        Path profile = Path.of("data", "policy-profiles", id + "-calculator.json");
+        ObjectNode response;
+        if (Files.exists(profile) && !refresh) {
+            response = (ObjectNode) objectMapper.readTree(Files.readString(profile));
+        } else {
+            JsonNode analysis = geminiAiService.analyzeDocument(document.getContentText(), document.getFileName());
+            JsonNode values = analysis.path("calculator_values");
+            response = objectMapper.createObjectNode();
+            response.put("document_id", id);
+            response.put("issued_policy", values.path("is_issued_policy").asBoolean(false));
+            response.set("calculator_values", values.isObject() ? values : objectMapper.createObjectNode());
+            Files.createDirectories(profile.getParent());
+            Files.writeString(profile, objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(response));
+        }
+        Map<String, Object> body = objectMapper.convertValue(response,
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+        return ResponseEntity.ok(body);
     }
 
     @GetMapping("/{id}/file")

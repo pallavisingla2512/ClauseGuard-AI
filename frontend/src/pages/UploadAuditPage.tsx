@@ -1,16 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { UploadCloud, FileText, Sparkles, FileCheck, LayoutDashboard } from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, FileCheck, LayoutDashboard, ShieldAlert, X } from 'lucide-react';
 
 export default function UploadAuditPage() {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
   const [pastedText, setPastedText] = useState('');
   const [title, setTitle] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
   const [validationStatus, setValidationStatus] = useState('');
   const [fileValidated, setFileValidated] = useState(false);
 
@@ -30,37 +30,52 @@ export default function UploadAuditPage() {
 
     const extension = file.name.toLowerCase().split('.').pop();
     if (extension !== 'pdf' && extension !== 'txt') {
-      setErrorMsg('Unsupported file format. Please select a PDF or TXT file.');
+      const msg = 'Unsupported file format. Please select a PDF or TXT health insurance policy or rental agreement.';
+      setErrorMsg(msg);
+      setErrorDialog(msg);
       input.value = '';
       return;
     }
     if (file.size > 25 * 1024 * 1024) {
-      setErrorMsg('File is larger than the 25MB limit.');
+      const msg = 'File is larger than the 25MB limit.';
+      setErrorMsg(msg);
+      setErrorDialog(msg);
       input.value = '';
       return;
     }
 
     setSelectedFile(file);
-    setValidationStatus('Checking document contents...');
+    setValidationStatus('Scanning document to verify Health Insurance Policy or Rental Agreement...');
     try {
       const formData = new FormData();
       formData.append('file', file);
       const response = await fetch('/api/documents/validate', { method: 'POST', body: formData });
       const result = await response.json();
-      if (!response.ok) {
+      if (!response.ok || result.is_supported !== true) {
+        const msg =
+          result.message ||
+          result.error ||
+          'This is not a valid health insurance policy or rental agreement. Only health insurance policies and rental agreements are allowed.';
         setSelectedFile(null);
+        setTitle('');
         setValidationStatus('');
-        setErrorMsg(result.message || result.error || 'Could not read this document. Please upload a valid text-based PDF or TXT file.');
+        setErrorMsg(msg);
+        setErrorDialog(msg);
         input.value = '';
         return;
       }
+      if (!title.trim()) {
+        setTitle(file.name.replace(/\.[^/.]+$/, ''));
+      }
       setFileValidated(true);
-      setValidationStatus('Document ready. You can now run the AI audit.');
+      setValidationStatus(result.message || 'Valid document detected. You can now run the AI audit.');
     } catch (error) {
       console.error(error);
+      const msg = 'Could not verify this document. Please check that the backend is running and try again.';
       setSelectedFile(null);
       setValidationStatus('');
-      setErrorMsg('Could not verify this document. Please check that the backend is running and try again.');
+      setErrorMsg(msg);
+      setErrorDialog(msg);
       input.value = '';
     }
   };
@@ -97,7 +112,9 @@ export default function UploadAuditPage() {
       if (data.id) {
         navigate(`/audit/${data.id}`);
       } else {
-        setErrorMsg(data.error || 'Failed to analyze document.');
+        const msg = data.error || 'Failed to analyze document.';
+        setErrorMsg(msg);
+        setErrorDialog(msg);
         setUploading(false);
       }
     } catch (error) {
@@ -177,7 +194,6 @@ export default function UploadAuditPage() {
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f && !title.trim()) setTitle(f.name.replace(/\.[^/.]+$/, ''));
                     void handleFileSelection(f, e.target);
                   }}
                   id="file-upload"
@@ -260,6 +276,44 @@ export default function UploadAuditPage() {
           </div>
         </div>
       </div>
+
+      {/* Unsupported Document Dialog Box */}
+      {errorDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-red-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-50 text-[#DC6157] flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Invalid Document</h3>
+                  <p className="text-xs text-slate-500">Upload Restricted</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setErrorDialog(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-700 leading-relaxed bg-red-50/60 border border-red-100 rounded-xl p-3.5">
+              {errorDialog}
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setErrorDialog(null)}
+                className="px-5 py-2 bg-[#101F35] hover:bg-[#1c3558] text-white rounded-xl text-xs font-semibold transition"
+              >
+                OK, Got It
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

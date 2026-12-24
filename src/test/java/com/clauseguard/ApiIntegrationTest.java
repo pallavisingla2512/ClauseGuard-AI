@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -55,7 +56,7 @@ class ApiIntegrationTest {
 
         mockMvc.perform(post("/api/documents/upload")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"title\":\"Test Rental Lease\",\"pasted_text\":\"Tenant has a 12 month lock-in period.\"}"))
+                        .content("{\"title\":\"Test Rental Lease\",\"pasted_text\":\"Landlord and Tenant agree to a monthly rent of Rs 25,000 and security deposit of Rs 1,00,000 with a 12 month lock-in period.\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.document_type").value("rental_agreement"));
@@ -63,16 +64,29 @@ class ApiIntegrationTest {
         mockMvc.perform(post("/api/documents/upload")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Galaxy S25 Spec\",\"pasted_text\":\"Snapdragon processor, 5000 mAh battery, 120Hz AMOLED, 50MP camera.\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.domain_category").value("PRODUCT_SPEC"))
-                .andExpect(jsonPath("$.document_type").value("mobile_spec"));
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.error").value(containsString("health insurance")));
 
         mockMvc.perform(post("/api/documents/upload")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\":\"Company Leave Policy\",\"pasted_text\":\"Employees get 18 annual leave and 12 casual leave days with 5 days carry forward.\"}"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.error").value(containsString("rental agreement")));
+
+        mockMvc.perform(get("/api/documents/doc-health-01/file"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.domain_category").value("HR_POLICY"))
-                .andExpect(jsonPath("$.document_type").value("hr_leave_policy"));
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(header().string("Content-Disposition", containsString(".pdf")));
+
+        MockMultipartFile auditReportFile = new MockMultipartFile(
+                "file",
+                "Tenarai_Resume_Format_audit_report.txt",
+                MediaType.TEXT_PLAIN_VALUE,
+                "ClauseGuard AI - Audit Report\nDocument: Tenarai Resume Format".getBytes()
+        );
+        mockMvc.perform(multipart("/api/documents/validate").file(auditReportFile))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.is_supported").value(false));
 
         mockMvc.perform(post("/api/documents/compare")
                         .contentType(MediaType.APPLICATION_JSON)

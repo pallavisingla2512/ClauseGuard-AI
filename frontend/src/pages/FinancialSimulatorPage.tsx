@@ -86,9 +86,11 @@ const SURGERY_PRESETS: Record<string, {
 };
 
 export default function FinancialSimulatorPage() {
-  const [searchParams] = useSearchParams();
-  const docId = searchParams.get('docId') || 'doc-health-01';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialDocId = searchParams.get('docId') || '';
 
+  const [documents, setDocuments] = useState<any[]>([]);
+  const [selectedDocId, setSelectedDocId] = useState<string>(initialDocId);
   const [scenarioType, setScenarioType] = useState<'health_insurance' | 'rental_termination'>('health_insurance');
   const [surgeryType, setSurgeryType] = useState('General Surgery');
   const [sumInsured, setSumInsured] = useState(1000000);
@@ -124,8 +126,194 @@ export default function FinancialSimulatorPage() {
     }
   };
 
-  const runSimulation = async () => {
+  const parseMoney = (raw: string): number | null => {
+    if (!raw) return null;
+    const lakhMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:l|lakh|lakhs)\b/i);
+    if (lakhMatch) return Math.round(parseFloat(lakhMatch[1]) * 100000);
+    const croreMatch = raw.match(/(\d+(?:\.\d+)?)\s*(?:cr|crore|crores)\b/i);
+    if (croreMatch) return Math.round(parseFloat(croreMatch[1]) * 10000000);
+    const numMatch = raw.replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+    return numMatch ? Math.round(parseFloat(numMatch[0])) : null;
+  };
+
+  const applyDocumentPolicy = async (doc: any) => {
+    if (!doc) return;
+    let clausesText = '';
+    try {
+      const clsRes = await fetch(`/api/documents/${doc.id}/clauses`);
+      if (clsRes.ok) {
+        const cls = await clsRes.json();
+        if (Array.isArray(cls)) {
+          clausesText = cls.map((c: any) => `${c.section_title || ''} ${c.clause_text || ''} ${c.plain_explanation || ''}`).join(' ');
+        }
+      }
+    } catch {}
+
+    let metrics: Record<string, any> = {};
+    if (doc.key_metrics && typeof doc.key_metrics === 'object') {
+      metrics = doc.key_metrics;
+    } else if (typeof doc.key_metrics === 'string') {
+      try { metrics = JSON.parse(doc.key_metrics); } catch {}
+    }
+
+    const findMetric = (patterns: string[]): string => {
+      for (const [k, v] of Object.entries(metrics)) {
+        const lk = k.toLowerCase();
+        if (patterns.some(p => lk.includes(p))) return String(v ?? '');
+      }
+      return '';
+    };
+
+    const fullText = `${doc.title || ''} ${doc.summary || ''} ${doc.content_text || ''} ${clausesText}`.toLowerCase();
+    const isRental = (doc.document_type || '').toLowerCase().includes('rent') || doc.domain_category === 'REAL_ESTATE';
+
+    if (isRental) {
+      const rentStr = findMetric(['monthly rent', 'rent']) || (fullText.match(/monthly rent[^0-9₹]*₹?\s*([\d,]+(?:\.\d+)?(?:\s*(?:l|lakh|lakhs))?)/i)?.[1] || '');
+      const depStr = findMetric(['security deposit', 'deposit']) || (fullText.match(/security deposit[^0-9₹]*₹?\s*([\d,]+(?:\.\d+)?(?:\s*(?:l|lakh|lakhs))?)/i)?.[1] || '');
+      const lockStr = findMetric(['lock-in', 'lock in']) || (fullText.match(/(\d+)\s*[- ]?month[s]?\s*lock[- ]?in/i)?.[1] || '');
+
+      const nextRent = parseMoney(rentStr) || 50000;
+      const nextDeposit = parseMoney(depStr) || 150000;
+      const parsedLock = parseMoney(lockStr);
+      const nextLock = parsedLock && parsedLock > 0 && parsedLock <= 60 ? parsedLock : 12;
+
+      setScenarioType('rental_termination');
+      setMonthlyRent(nextRent);
+      setDepositAmount(nextDeposit);
+      setLockInMonths(nextLock);
+
+      await executeSimulation(doc.id, 'rental_termination', {
+        monthlyRent: nextRent,
+        depositAmount: nextDeposit,
+        monthsCompleted,
+        lockInMonths: nextLock
+      });
+      return;
+    }
+
+    const sumStr = findMetric(['sum insured', 'coverage', 'sum_insured']) ||
+      (fullText.match(/sum insured[^0-9₹]*₹?\s*([\d,]+(?:\.\d+)?(?:\s*(?:l|lakh|lakhs|cr|crore))?)/i)?.[1] || '') ||
+      (doc.title || '');
+    const parsedSum = parseMoney(sumStr);
+    const nextSum = parsedSum && parsedSum >= 50000 ? parsedSum : 1000000;
+
+    const roomStr = findMetric(['room rent', 'room limit', 'room']) || '';
+    const lowerRoom = roomStr.toLowerCase();
+    let nextEligibleRoom = 10000;
+    let nextProp = false;
+
+    const noCapInDoc = lowerRoom.includes('actual') || lowerRoom.includes('no cap') || lowerRoom.includes('no limit') ||
+      lowerRoom.includes('single private') || lowerRoom.includes('unlimited') ||
+      fullText.includes('no room rent') || fullText.includes('covered at actuals') || fullText.includes('zero proportionate');
+
+    if (noCapInDoc) {
+      nextEligibleRoom = Math.max(25000, roomRentPerDay);
+      nextProp = false;
+    } else {
+      const capNum = parseMoney(roomStr);
+      if (capNum && capNum >= 1000) {
+        nextEligibleRoom = capNum;
+      } else if (roomStr.includes('%') || fullText.includes('1% of sum insured')) {
+        nextEligibleRoom = Math.round(nextSum * 0.01);
+      } else {
+        const roomRegex = fullText.match(/room rent[^0-9₹]{0,30}₹?\s*([\d,]+)\s*(?:per day|\/day)/i);
+        nextEligibleRoom = roomRegex ? (parseMoney(roomRegex[1]) || 10000) : Math.round(nextSum * 0.01);
+      }
+      const propStr = findMetric(['proportionate']);
+      if (propStr.toLowerCase().includes('no') || fullText.includes('no proportionate')) {
+        nextProp = false;
+      } else if (propStr.toLowerCase().includes('yes') || fullText.includes('proportionate deduction')) {
+        nextProp = true;
+      }
+    }
+
+    const copayStr = findMetric(['co-pay', 'copay']) || '';
+    let nextCopay = 0;
+    const copayMatch = copayStr.match(/(\d+(?:\.\d+)?)\s*%/) || fullText.match(/(\d+(?:\.\d+)?)\s*%\s*co-?pay/i);
+    if (copayStr.toLowerCase().includes('no') || copayStr.toLowerCase().includes('nil') || fullText.includes('zero co-pay') || fullText.includes('no co-pay')) {
+      nextCopay = 0;
+    } else if (copayMatch) {
+      nextCopay = Number(copayMatch[1]);
+    }
+
+    setScenarioType('health_insurance');
+    setSumInsured(nextSum);
+    setEligibleRoomRentPerDay(nextEligibleRoom);
+    setHasProportionateDeduction(nextProp);
+    setCoPayPercentage(nextCopay);
+
+    await executeSimulation(doc.id, 'health_insurance', {
+      surgeryType,
+      sumInsured: nextSum,
+      hospitalBill,
+      roomRentPerDay,
+      eligibleRoomRentPerDay: nextEligibleRoom,
+      hospitalDays,
+      doctorCharges,
+      surgeonCharges,
+      medicinesAndConsumables,
+      coPayPercentage: nextCopay,
+      hasProportionateDeduction: nextProp
+    });
+  };
+
+  const executeSimulation = async (
+    docIdForSim: string,
+    scenario: 'health_insurance' | 'rental_termination',
+    inputParams: Record<string, any>
+  ) => {
     setLoading(true);
+    try {
+      const res = await fetch('/api/simulations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          document_id: docIdForSim || 'doc-health-01',
+          scenario_type: scenario,
+          input_params: inputParams
+        })
+      });
+      const data = await res.json();
+      setResult(data.output_results);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetch('/api/documents')
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) {
+          setDocuments(data);
+          if (initialDocId) {
+            const target = data.find((d: any) => d.id === initialDocId);
+            if (target) {
+              setSelectedDocId(target.id);
+              void applyDocumentPolicy(target);
+            }
+          }
+        }
+      })
+      .catch(err => console.error(err));
+  }, []);
+
+  const handleDocumentChange = (newDocId: string) => {
+    setSelectedDocId(newDocId);
+    if (!newDocId) {
+      setSearchParams({});
+      setResult(null);
+      return;
+    }
+    setSearchParams({ docId: newDocId });
+    const doc = documents.find((d: any) => d.id === newDocId);
+    if (doc) void applyDocumentPolicy(doc);
+  };
+
+  const runSimulation = async () => {
+    if (!selectedDocId) return;
     const inputParams = scenarioType === 'health_insurance' ? {
       surgeryType,
       sumInsured,
@@ -144,29 +332,8 @@ export default function FinancialSimulatorPage() {
       monthsCompleted,
       lockInMonths
     };
-
-    try {
-      const res = await fetch('/api/simulations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          document_id: docId,
-          scenario_type: scenarioType,
-          input_params: inputParams
-        })
-      });
-      const data = await res.json();
-      setResult(data.output_results);
-      setLoading(false);
-    } catch (error) {
-      console.error(error);
-      setLoading(false);
-    }
+    await executeSimulation(selectedDocId, scenarioType, inputParams);
   };
-
-  useEffect(() => {
-    runSimulation();
-  }, [scenarioType]);
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -186,9 +353,52 @@ export default function FinancialSimulatorPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Input Parameters Form */}
         <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+              Select Uploaded Policy / Agreement
+            </label>
+            <select
+              value={selectedDocId}
+              onChange={(e) => handleDocumentChange(e.target.value)}
+              className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087F70]/20 focus:border-[#087F70]"
+            >
+              <option value="">-- Select an uploaded policy or rental agreement --</option>
+              {documents.map((d: any) => (
+                <option key={d.id} value={d.id}>
+                  {d.title} ({(d.document_type || 'document').replace(/_/g, ' ')})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!selectedDocId ? (
+            <div className="py-12 px-4 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50 space-y-2">
+              <Calculator className="w-8 h-8 text-slate-400 mx-auto" />
+              <p className="text-sm font-semibold text-slate-700">No Policy or Agreement Selected</p>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                Choose an audited Health Insurance policy or Rental Agreement from the dropdown above to load its extracted terms and run the financial simulator.
+              </p>
+            </div>
+          ) : (
+            <>
           <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
             <button
-              onClick={() => setScenarioType('health_insurance')}
+              onClick={() => {
+                setScenarioType('health_insurance');
+                void executeSimulation(selectedDocId, 'health_insurance', {
+                  surgeryType,
+                  sumInsured,
+                  hospitalBill,
+                  roomRentPerDay,
+                  eligibleRoomRentPerDay,
+                  hospitalDays,
+                  doctorCharges,
+                  surgeonCharges,
+                  medicinesAndConsumables,
+                  coPayPercentage,
+                  hasProportionateDeduction
+                });
+              }}
               className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
                 scenarioType === 'health_insurance'
                   ? 'bg-[#087F70] text-white shadow-sm'
@@ -198,7 +408,15 @@ export default function FinancialSimulatorPage() {
               <HeartPulse className="w-4 h-4" /> Health Insurance Claim
             </button>
             <button
-              onClick={() => setScenarioType('rental_termination')}
+              onClick={() => {
+                setScenarioType('rental_termination');
+                void executeSimulation(selectedDocId, 'rental_termination', {
+                  monthlyRent,
+                  depositAmount,
+                  monthsCompleted,
+                  lockInMonths
+                });
+              }}
               className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
                 scenarioType === 'rental_termination'
                   ? 'bg-[#087F70] text-white shadow-sm'
@@ -355,6 +573,8 @@ export default function FinancialSimulatorPage() {
           >
             <Calculator className="w-4 h-4" /> Recalculate Scenario
           </button>
+          </>
+          )}
         </div>
 
         {/* Results Breakdown */}
@@ -436,7 +656,11 @@ export default function FinancialSimulatorPage() {
               </div>
             </div>
           ) : (
-            <div className="text-center py-12 text-slate-400 text-sm">Run simulation to view itemized breakdown.</div>
+            <div className="text-center py-16 text-slate-400 text-sm">
+              {selectedDocId
+                ? 'Click Recalculate Scenario to view itemized breakdown.'
+                : 'Select a policy or rental agreement from the dropdown to see calculated payouts and out-of-pocket costs.'}
+            </div>
           )}
         </div>
       </div>

@@ -12,12 +12,9 @@ import {
   BarChart3,
   Settings,
   Bell,
-  Search,
   ShieldCheck,
   Globe,
-  ChevronDown,
   Menu,
-  X,
   AlertTriangle
 } from 'lucide-react';
 
@@ -28,7 +25,6 @@ export default function DashboardLayout() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [lang, setLang] = useState('en');
-  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
     fetch('/api/notifications')
@@ -127,28 +123,13 @@ export default function DashboardLayout() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Header */}
         <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 z-20 shrink-0">
-          <div className="flex items-center gap-4 flex-1 max-w-xl">
+          <div className="flex items-center gap-4">
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
               className="text-slate-600 hover:text-slate-900 md:hidden"
             >
               <Menu className="w-6 h-6" />
             </button>
-            <div className="relative w-full max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search clauses, policies, terms, risks..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && searchQuery.trim()) {
-                    navigate(`/assistant?q=${encodeURIComponent(searchQuery)}`);
-                  }
-                }}
-                className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#087F70]/20 focus:border-[#087F70]"
-              />
-            </div>
           </div>
 
           <div className="flex items-center gap-4">

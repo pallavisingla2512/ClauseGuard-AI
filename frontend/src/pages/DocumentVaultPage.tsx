@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FolderLock, FileText, Trash2, ArrowUpRight, ShieldCheck } from 'lucide-react';
+import { FileText, Trash2, ArrowUpRight, Download } from 'lucide-react';
 
 export default function DocumentVaultPage() {
   const navigate = useNavigate();
   const [documents, setDocuments] = useState<any[]>([]);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/documents')
@@ -19,6 +20,35 @@ export default function DocumentVaultPage() {
     setDocuments(documents.filter(d => d.id !== id));
   };
 
+  const downloadDoc = async (doc: any) => {
+    setDownloadingId(doc.id);
+    try {
+      const res = await fetch(`/api/documents/${doc.id}/file`);
+      if (!res.ok) throw new Error('Failed to download document');
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      let fileName = match?.[1] || doc.file_name || `${doc.title || 'document'}.pdf`;
+      if (!fileName.toLowerCase().endsWith('.pdf')) {
+        fileName = fileName.replace(/\.[^/.]+$/, '') + '.pdf';
+      }
+
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error(err);
+      alert('Could not download the uploaded document.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto space-y-6">
       <div className="bg-gradient-to-r from-[#101F35] to-[#1c3558] rounded-2xl p-6 text-white shadow-xl flex items-center justify-between">
@@ -28,7 +58,7 @@ export default function DocumentVaultPage() {
           </span>
           <h1 className="text-2xl font-bold mt-1">Signed Document Library</h1>
           <p className="text-sm text-slate-300 mt-1">
-            Securely manage, review, and archive your audited contracts, policies, and agreements.
+            Securely manage, review, download, and archive your audited contracts, policies, and agreements.
           </p>
         </div>
       </div>
@@ -61,7 +91,16 @@ export default function DocumentVaultPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => downloadDoc(doc)}
+                    disabled={downloadingId === doc.id}
+                    className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold hover:bg-slate-200 transition flex items-center gap-1 disabled:opacity-50"
+                    title="Download uploaded document"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {downloadingId === doc.id ? 'Downloading...' : 'Download'}
+                  </button>
                   <button
                     onClick={() => navigate(`/audit/${doc.id}`)}
                     className="px-3 py-1.5 bg-emerald-50 text-[#087F70] rounded-xl text-xs font-semibold hover:bg-[#087F70] hover:text-white transition flex items-center gap-1"
@@ -71,6 +110,7 @@ export default function DocumentVaultPage() {
                   <button
                     onClick={() => deleteDoc(doc.id)}
                     className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition"
+                    title="Delete document"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

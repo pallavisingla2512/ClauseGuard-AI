@@ -8,6 +8,8 @@ import com.clauseguard.service.PdfExtractionService;
 import com.clauseguard.service.PdfReportService;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -16,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,8 +68,10 @@ public class DocumentController {
                         "document_type", "unclear", "message",
                         "No readable text was found. Please upload a text-based PDF or TXT file."));
             }
-            JsonNode classification = geminiAiService.classifyDocumentType(text);
-            return ResponseEntity.ok(classification);
+            JsonNode classification = geminiAiService.classifyDocumentType(text, fileName);
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(classification.toString());
         } finally {
             deleteRejectedUpload(tempPath);
         }
@@ -128,6 +133,10 @@ public class DocumentController {
         }
 
         JsonNode analysis = geminiAiService.analyzeDocument(extractedText, fileName);
+        if (!isSupportedDocument(analysis)) {
+            deleteRejectedUpload(savedPath);
+            return unsupportedDocumentResponse();
+        }
 
         DocumentEntity created = analyzeAndPersist(docTitle, fileName, fileSize, mimeType, extractedText, savedPath,
                 analysis);
@@ -147,7 +156,7 @@ public class DocumentController {
     private ResponseEntity<Map<String, String>> unsupportedDocumentResponse() {
         return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).body(Map.of(
                 "error",
-                "This document type is not supported. ClauseGuard AI currently accepts only health insurance policies and rental agreements. Please upload one of these document types."));
+                "This is not a valid health insurance policy or rental agreement. Only health insurance policies and rental agreements are allowed."));
     }
 
     private void deleteRejectedUpload(String savedPath) {
@@ -238,6 +247,38 @@ public class DocumentController {
     @GetMapping("/{id}/clauses")
     public ResponseEntity<List<ClauseEntity>> getClauses(@PathVariable String id) {
         return ResponseEntity.ok(clauseRepository.findByDocumentId(id));
+    }
+
+    @GetMapping("/{id}/file")
+    public ResponseEntity<?> downloadUploadedFile(@PathVariable String id) throws Exception {
+        DocumentEntity doc = documentRepository.findById(id).orElse(null);
+        if (doc == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Document not found"));
+        }
+        String baseTitle = (doc.getTitle() != null && !doc.getTitle().isBlank() ? doc.getTitle() : "document")
+                .replaceAll("[^a-zA-Z0-9._-]", "_");
+        String storagePath = doc.getStoragePath();
+        if (storagePath != null && !storagePath.isBlank()) {
+            Path path = Path.of(storagePath);
+            if (Files.exists(path) && Files.isRegularFile(path)
+                    && (storagePath.toLowerCase().endsWith(".pdf")
+                            || "application/pdf".equalsIgnoreCase(doc.getMimeType()))) {
+                Resource resource = new FileSystemResource(path.toFile());
+                String fileName = doc.getFileName() != null && doc.getFileName().toLowerCase().endsWith(".pdf")
+                        ? doc.getFileName()
+                        : baseTitle + ".pdf";
+                return ResponseEntity.ok()
+                        .contentType(MediaType.APPLICATION_PDF)
+                        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
+                        .body(resource);
+            }
+        }
+        List<ClauseEntity> clauses = clauseRepository.findByDocumentId(id);
+        byte[] pdfBytes = pdfReportService.generateAuditReport(doc, clauses);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + baseTitle + ".pdf\"")
+                .body(pdfBytes);
     }
 
     @GetMapping("/{id}/report")

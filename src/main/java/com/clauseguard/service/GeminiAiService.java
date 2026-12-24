@@ -50,19 +50,40 @@ public class GeminiAiService {
 
         /** Classifies document content before the full audit or permanent storage. */
         public JsonNode classifyDocumentType(String text) {
+                return classifyDocumentType(text, "");
+        }
+
+        public JsonNode classifyDocumentType(String text, String fileName) {
                 String safeText = text == null ? "" : text.trim();
+                String lowerText = safeText.toLowerCase();
+                String lowerName = fileName == null ? "" : fileName.toLowerCase();
+
+                if (lowerText.contains("clauseguard ai - audit report")
+                                || lowerName.contains("audit_report")
+                                || lowerName.contains("resume")
+                                || lowerName.contains("cv")) {
+                        ObjectNode rejected = objectMapper.createObjectNode();
+                        rejected.put("is_supported", false);
+                        rejected.put("document_type", "unsupported");
+                        rejected.put("domain_category", "UNSUPPORTED");
+                        rejected.put("message",
+                                        "This is not a valid health insurance policy or rental agreement. Only health insurance policies and rental agreements are allowed.");
+                        return rejected;
+                }
+
                 Client client = getClient();
                 if (client == null) {
-                        JsonNode fallback = getFallbackAnalysis("uploaded-document", safeText);
+                        JsonNode fallback = getFallbackAnalysis(fileName != null && !fileName.isBlank() ? fileName : "uploaded-document", safeText);
                         return classificationResult(fallback);
                 }
                 try {
                         String snippet = safeText.length() > 24000 ? safeText.substring(0, 24000) : safeText;
                         String prompt = """
-                                                            Classify the actual contents of this document. Do not use a filename or assume a type.
+                                                            Classify the actual contents of this document (file name: "%s"). Do not assume a type from the filename alone.
                                                             Only classify as supported when the text clearly represents either:
-                                                            1. A health insurance policy / health insurance coverage document, or
+                                                            1. A health insurance policy / health insurance coverage wording document, or
                                                             2. A residential rental / tenancy / lease agreement.
+                                                            Do NOT classify resumes/CVs, ClauseGuard audit reports, HR leave policies, NPS/pension policies, or product specs as supported.
                                                             If neither is clearly established, classify as unsupported. If the text is too short,
                                                             unreadable, or ambiguous, use document_type 'unclear' and is_supported false.
                                                             Return only JSON with exactly these fields:
@@ -72,7 +93,7 @@ public class GeminiAiService {
                                                             Document contents:
                                         %s
                                                             """
-                                        .formatted(snippet);
+                                        .formatted(fileName == null ? "" : fileName, snippet);
                         GenerateContentConfig config = GenerateContentConfig.builder()
                                         .responseMimeType("application/json").temperature(0.0f).build();
                         GenerateContentResponse response = client.models.generateContent(modelName, prompt, config);
@@ -131,9 +152,11 @@ public class GeminiAiService {
                                         - Any other document must be classified with its actual non-supported domain and document_type. Never label a non-insurance or non-rental document as supported just because its filename contains a matching word.
 
                                         STEP 2: Adapt your analysis to the detected domain:
-                                        - For INSURANCE / LEGAL / REAL_ESTATE: extract financial traps, lock-ins, exclusions, obligations, fairness_score (0-100), and estimated_exposure in INR.
-                                        - For HR_POLICY (e.g., Leave Policy, Employee Handbook): extract leave entitlements, carry-forward/lapse limits, encashment rules, notice period, probation, blackout dates, and employee-friendliness score (0-100 in fairness_score).
-                                        - For PRODUCT_SPEC (e.g., Mobile Phone / Gadget Feature Sheet): extract hardware/software specs in key_metrics (Price, Display, Processor, Camera, Battery, Charging, Storage, OS Updates, Warranty), and extract strengths ("safe" severity) as well as hidden limitations/trade-offs ("high"/"medium" severity like missing charger, bloatware, UFS 2.2, no OIS, short update cycle) in clauses, plus a 0-100 value score in fairness_score.
+                                        - For health_insurance ("INSURANCE"): extract financial traps, lock-ins, exclusions, obligations, fairness_score (0-100), estimated_exposure in INR, and populate key_metrics with these exact keys whenever mentioned in the document:
+                                          "Sum Insured" (e.g. "₹10,00,000" or "₹15,00,000"), "Room Rent Cap" (e.g. "1% / day (₹10,000)" or "Single Private A/C (No Cap)"), "Proportionate Deduction" ("Yes" or "No"), "Co-Pay" (e.g. "0%" or "10%"), "Pre-Existing Waiting" (e.g. "36 months").
+                                        - For rental_agreement ("REAL_ESTATE"): extract lock-in, deposit forfeiture, notice rules, fairness_score (0-100), estimated_exposure in INR, and populate key_metrics with these exact keys whenever mentioned:
+                                          "Monthly Rent" (e.g. "₹35,000"), "Security Deposit" (e.g. "₹1,00,000"), "Lock-in Period" (e.g. "6 months"), "Notice Period" (e.g. "1 month").
+                                        - For any other unsupported document: classify with its actual domain_category and document_type.
 
                                         Return ONLY valid JSON matching this exact structure:
                                         {

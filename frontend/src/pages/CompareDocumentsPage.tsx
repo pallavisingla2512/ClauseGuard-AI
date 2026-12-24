@@ -14,16 +14,9 @@ export default function CompareDocumentsPage() {
       .then(res => res.json())
       .then(data => {
         setDocuments(data);
-        // Default to the first document type that has at least 2 documents, if any
-        const counts: Record<string, number> = {};
-        data.forEach((d: any) => {
-          const t = d.document_type || 'unknown';
-          counts[t] = (counts[t] || 0) + 1;
-        });
-        const firstComparableType = Object.keys(counts).find(t => counts[t] >= 2);
-        if (firstComparableType) {
-          setSelectedType(firstComparableType);
-        }
+        // Keep the default filter on "All Types" so every document category
+        // is visible when the Compare Documents page first opens.
+        setSelectedType('all');
       })
       .catch(err => console.error(err));
   }, []);
@@ -102,8 +95,8 @@ export default function CompareDocumentsPage() {
               setComparisonResult(null);
             }}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${selectedType === 'all'
-                ? 'bg-[#087F70] text-white shadow-sm'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              ? 'bg-[#087F70] text-white shadow-sm'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
           >
             All Types ({documents.length})
@@ -120,8 +113,8 @@ export default function CompareDocumentsPage() {
                   setComparisonResult(null);
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${selectedType === type
-                    ? 'bg-[#087F70] text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'bg-[#087F70] text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
               >
                 {formatTypeLabel(type)} ({count})
@@ -146,10 +139,10 @@ export default function CompareDocumentsPage() {
                   }
                 }}
                 className={`p-4 rounded-xl border transition flex items-start justify-between ${isSelected
-                    ? 'border-[#087F70] bg-emerald-50/40 shadow-sm cursor-pointer'
-                    : isDifferentType
-                      ? 'border-slate-200 bg-slate-100/60 opacity-50 cursor-not-allowed'
-                      : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 cursor-pointer'
+                  ? 'border-[#087F70] bg-emerald-50/40 shadow-sm cursor-pointer'
+                  : isDifferentType
+                    ? 'border-slate-200 bg-slate-100/60 opacity-50 cursor-not-allowed'
+                    : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 cursor-pointer'
                   }`}
                 title={isDifferentType ? `Only ${formatTypeLabel(activeSelectedType!)} documents can be compared together` : undefined}
               >

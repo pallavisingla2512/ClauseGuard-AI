@@ -29,10 +29,6 @@ export default function DocumentVaultPage() {
       const disposition = res.headers.get('Content-Disposition') || '';
       const match = disposition.match(/filename="([^"]+)"/);
       let fileName = match?.[1] || doc.file_name || `${doc.title || 'document'}.pdf`;
-      if (!fileName.toLowerCase().endsWith('.pdf')) {
-        fileName = fileName.replace(/\.[^/.]+$/, '') + '.pdf';
-      }
-
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

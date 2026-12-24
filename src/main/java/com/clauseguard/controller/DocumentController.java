@@ -260,25 +260,23 @@ public class DocumentController {
         String storagePath = doc.getStoragePath();
         if (storagePath != null && !storagePath.isBlank()) {
             Path path = Path.of(storagePath);
-            if (Files.exists(path) && Files.isRegularFile(path)
-                    && (storagePath.toLowerCase().endsWith(".pdf")
-                            || "application/pdf".equalsIgnoreCase(doc.getMimeType()))) {
+            if (Files.exists(path) && Files.isRegularFile(path)) {
                 Resource resource = new FileSystemResource(path.toFile());
-                String fileName = doc.getFileName() != null && doc.getFileName().toLowerCase().endsWith(".pdf")
-                        ? doc.getFileName()
-                        : baseTitle + ".pdf";
+                String fileName = doc.getFileName() != null && !doc.getFileName().isBlank()
+                        ? doc.getFileName() : baseTitle;
+                MediaType contentType = MediaType.APPLICATION_OCTET_STREAM;
+                try {
+                    String detected = Files.probeContentType(path);
+                    if (detected != null) contentType = MediaType.parseMediaType(detected);
+                } catch (Exception ignored) { }
                 return ResponseEntity.ok()
-                        .contentType(MediaType.APPLICATION_PDF)
+                        .contentType(contentType)
                         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")
                         .body(resource);
             }
         }
-        List<ClauseEntity> clauses = clauseRepository.findByDocumentId(id);
-        byte[] pdfBytes = pdfReportService.generateAuditReport(doc, clauses);
-        return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_PDF)
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + baseTitle + ".pdf\"")
-                .body(pdfBytes);
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("error", "The original uploaded document is not available for download."));
     }
 
     @GetMapping("/{id}/report")

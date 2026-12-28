@@ -456,7 +456,7 @@ export default function FinancialSimulatorPage() {
                 )}
               </div>}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className={`grid gap-4 ${documentMessage.includes('pre-purchase document') ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Sum Insured (₹)</label>
                   <input
@@ -466,21 +466,23 @@ export default function FinancialSimulatorPage() {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Applicable Procedure Limit (₹)</label>
-                  <input
-                    type="number"
-                    value={procedureLimitAmount}
-                    onChange={(e) => setProcedureLimitAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                  {selectedProcedureLimit && (selectedProcedureLimit.limit || selectedProcedureLimit.condition) && (
-                    <p className="mt-1 text-[10px] text-slate-500">
-                      {selectedProcedureLimit.limit || ''}
-                      {selectedProcedureLimit.condition ? ` — ${selectedProcedureLimit.condition}` : ''}
-                    </p>
-                  )}
-                </div>
+                {!documentMessage.includes('pre-purchase document') && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Applicable Procedure Limit (₹)</label>
+                    <input
+                      type="number"
+                      value={procedureLimitAmount}
+                      onChange={(e) => setProcedureLimitAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
+                    />
+                    {selectedProcedureLimit && (selectedProcedureLimit.limit || selectedProcedureLimit.condition) && (
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        {selectedProcedureLimit.limit || ''}
+                        {selectedProcedureLimit.condition ? ` — ${selectedProcedureLimit.condition}` : ''}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -538,21 +540,6 @@ export default function FinancialSimulatorPage() {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
                   {copayCondition && <p className="mt-1 text-[10px] text-slate-500">{copayCondition}</p>}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Doctor Charges</label>
-                  <input type="number" value={doctorCharges || ''} onChange={(e) => setDoctorCharges(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Surgeon Charges</label>
-                  <input type="number" value={surgeonCharges || ''} onChange={(e) => setSurgeonCharges(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Medicines & Consumables</label>
-                  <input type="number" value={medicinesAndConsumables || ''} onChange={(e) => setMedicinesAndConsumables(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                 </div>
               </div>
 

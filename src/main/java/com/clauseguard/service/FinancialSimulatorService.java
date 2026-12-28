@@ -51,7 +51,8 @@ public class FinancialSimulatorService {
         double roomRentExcess = Math.max(0, actualRoomTotal - eligibleRoomTotal);
 
         double proportionateDeduction = 0;
-        double otherExpenses = doctorCharges + surgeonCharges + medicinesAndConsumables;
+        double itemizedOther = doctorCharges + surgeonCharges + medicinesAndConsumables;
+        double otherExpenses = itemizedOther > 0 ? itemizedOther : Math.max(0, hospitalBill - actualRoomTotal);
         // Keep the total bill consistent with the itemized expenses when users enter
         // the associated charges but leave the total blank or lower than their sum.
         hospitalBill = Math.max(hospitalBill, actualRoomTotal + otherExpenses);

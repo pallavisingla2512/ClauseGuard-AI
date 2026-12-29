@@ -20,7 +20,7 @@ export default function SettingsPage() {
         <div>
           <h2 className="text-base font-bold text-slate-900 mb-2">Gemini AI Engine Configuration</h2>
           <p className="text-xs text-slate-600 mb-4">
-            ClauseGuard AI uses Google Gemini 2.5 Flash for document intelligence and RAG embeddings.
+            ClauseGuard AI uses Google Gemini 3.5 Flash-Lite for document intelligence and RAG embeddings.
           </p>
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
             <div className="flex items-center gap-3">

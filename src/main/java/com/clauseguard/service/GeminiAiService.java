@@ -27,7 +27,7 @@ public class GeminiAiService {
 
         public GeminiAiService(
                         @Value("${app.gemini.api-key:}") String apiKey,
-                        @Value("${app.gemini.model:gemini-2.5-flash}") String modelName,
+                        @Value("${app.gemini.model:gemini-3.5-flash-lite}") String modelName,
                         ObjectMapper objectMapper) {
                 this.apiKey = apiKey != null ? apiKey.trim() : "";
                 this.modelName = modelName;
@@ -113,8 +113,6 @@ public class GeminiAiService {
                         return result;
                 } catch (Exception e) {
                         log.warn("Document type classification failed: {}", e.getMessage());
-                        // Fail closed when AI classification is unavailable; heuristic fallback uses
-                        // document text only.
                         JsonNode fallback = getFallbackAnalysis("uploaded-document", safeText);
                         return classificationResult(fallback);
                 }

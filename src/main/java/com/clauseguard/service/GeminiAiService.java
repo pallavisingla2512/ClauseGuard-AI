@@ -27,7 +27,7 @@ public class GeminiAiService {
 
         public GeminiAiService(
                         @Value("${app.gemini.api-key:}") String apiKey,
-                        @Value("${app.gemini.model:gemini-3.5-flash-lite}") String modelName,
+                        @Value("${app.gemini.model:gemini-3.1-flash-lite}") String modelName,
                         ObjectMapper objectMapper) {
                 this.apiKey = apiKey != null ? apiKey.trim() : "";
                 this.modelName = modelName;
@@ -73,7 +73,9 @@ public class GeminiAiService {
 
                 Client client = getClient();
                 if (client == null) {
-                        JsonNode fallback = getFallbackAnalysis(fileName != null && !fileName.isBlank() ? fileName : "uploaded-document", safeText);
+                        JsonNode fallback = getFallbackAnalysis(
+                                        fileName != null && !fileName.isBlank() ? fileName : "uploaded-document",
+                                        safeText);
                         return classificationResult(fallback);
                 }
                 try {

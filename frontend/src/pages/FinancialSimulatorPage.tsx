@@ -77,7 +77,7 @@ export default function FinancialSimulatorPage() {
   };
 
   const clearHealthCalculator = () => {
-    setSurgeryType(''); setSumInsured(0); setHospitalBill(0); setRoomRentPerDay(0);
+    setSurgeryType(''); setProcedureLimitAmount(''); setSumInsured(0); setHospitalBill(0); setRoomRentPerDay(0);
     setEligibleRoomRentPerDay(0); setHospitalDays(0); setDoctorCharges(0);
     setSurgeonCharges(0); setMedicinesAndConsumables(0); setCoPayPercentage(0);
     setHasProportionateDeduction(false); setMonthlyRent(0); setDepositAmount(0);
@@ -224,12 +224,19 @@ export default function FinancialSimulatorPage() {
       nextCopay = Number(copayMatch[1]);
     }
 
+    const nextProcedureLimits: any[] = Array.isArray(metrics.procedure_limits) ? metrics.procedure_limits : [];
+    const rawProcedures = metrics.procedures;
+    const nextProcedures: string[] = Array.isArray(rawProcedures)
+      ? rawProcedures.map((p: any) => typeof p === 'string' ? p : String(p?.procedure || p?.name || '')).filter(Boolean)
+      : typeof rawProcedures === 'string'
+        ? rawProcedures.split(/[,;\n]/).map(item => item.trim()).filter(Boolean)
+        : nextProcedureLimits.map((item: any) => String(item.procedure || item.name || '')).filter(Boolean);
     const savedProcedures = findMetric(['procedures', 'procedure', 'surgery']);
-    const firstProcedure = savedProcedures.split(/[,;\n]/).map(item => item.trim()).filter(Boolean)[0] || '';
+    const firstProcedure = nextProcedures[0] || savedProcedures.split(/[,;\n]/).map(item => item.trim()).filter(Boolean)[0] || '';
 
     setScenarioType('health_insurance');
     setSurgeryType(firstProcedure);
-    const firstLimit = procedureLimits.find((item: any) => String(item.procedure || item.name || '').toLowerCase() === firstProcedure.toLowerCase());
+    const firstLimit = nextProcedureLimits.find((item: any) => String(item.procedure || item.name || '').toLowerCase() === firstProcedure.toLowerCase());
     setProcedureLimitAmount(firstLimit?.limit_amount ?? '');
     setSumInsured(nextSum);
     setEligibleRoomRentPerDay(nextEligibleRoom);
